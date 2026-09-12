@@ -1,20 +1,34 @@
 'use client';
 
-import { motion } from 'framer-motion';
+import { useEffect, useRef } from 'react';
+import { gsap, ScrollTrigger } from '@/lib/gsap';
 
 export default function About() {
+  const sectionRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el) return;
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        el,
+        { opacity: 0, y: 60 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.8,
+          ease: 'power3.out',
+          scrollTrigger: { trigger: el, start: 'top 70%' },
+        }
+      );
+    }, el);
+    return () => ctx.revert();
+  }, []);
+
   return (
     <section className="relative min-h-screen w-full bg-black text-white flex items-center px-6 md:px-16 py-24">
-      <motion.div
-        initial={{ opacity: 0, y: 60 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.3 }}
-        transition={{ duration: 0.8, ease: 'easeOut' }}
-        className="max-w-3xl"
-      >
-        <span className="text-xs tracking-[0.3em] text-white/50 uppercase">
-          About
-        </span>
+      <div ref={sectionRef} className="max-w-3xl">
+        <span className="text-xs tracking-[0.3em] text-white/50 uppercase">About</span>
         <h2 className="mt-6 text-4xl md:text-6xl font-display leading-tight">
           Artist first. Developer by extension.
         </h2>
@@ -25,7 +39,7 @@ export default function About() {
           building. I lean on AI to move faster, the same way it's made
           everything else in my life easier.
         </p>
-      </motion.div>
+      </div>
     </section>
   );
 }

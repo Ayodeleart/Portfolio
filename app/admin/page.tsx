@@ -1,17 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { supabasePublic } from '@/lib/supabase';
-
-type Project = {
-  id: string;
-  title: string;
-  description: string;
-  live_url: string;
-  screenshot_url: string | null;
-  tech: string[];
-};
+import { Project, projectScreenshots } from '@/lib/types';
 
 const PLATFORMS = ['x', 'instagram', 'whatsapp', 'facebook'] as const;
 
@@ -32,11 +24,11 @@ export default function AdminPage() {
   const [notes, setNotes] = useState('');
   const [tech, setTech] = useState('');
   const [description, setDescription] = useState('');
-  const [screenshotUrl, setScreenshotUrl] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const [uploadedUrls, setUploadedUrls] = useState<string[]>([]);
   const [generating, setGenerating] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const showError = (text: string) => setBanner({ type: 'error', text });
   const showSuccess = (text: string) => setBanner({ type: 'success', text });
@@ -174,18 +166,26 @@ export default function AdminPage() {
     }
   };
 
-  const uploadFile = async () => {
-    if (!file) return;
+  // Multiple screenshots at once, same pattern as the ayodeleart admin -
+  // first one selected becomes the cover, the rest become the gallery
+  // filmstrip on the project's pinned scroll section.
+  const handleFilesSelected = async (selected: FileList | null) => {
+    if (!selected || selected.length === 0) return;
+    const list = Array.from(selected);
     setUploading(true);
     setBanner(null);
     try {
-      const url = await uploadToStorage(file, 'portfolio');
-      setScreenshotUrl(url);
+      const urls = await Promise.all(list.map((f) => uploadToStorage(f, 'portfolio')));
+      setUploadedUrls((prev) => [...prev, ...urls]);
     } catch (err: any) {
       showError(`Upload failed: ${err.message}`);
     } finally {
       setUploading(false);
     }
+  };
+
+  const removeUploaded = (url: string) => {
+    setUploadedUrls((prev) => prev.filter((u) => u !== url));
   };
 
   const saveProject = async () => {
@@ -199,7 +199,7 @@ export default function AdminPage() {
           title,
           description,
           live_url: liveUrl,
-          screenshot_url: screenshotUrl,
+          images: uploadedUrls,
           tech: tech.split(',').map((t) => t.trim()).filter(Boolean),
         }),
       });
@@ -211,8 +211,8 @@ export default function AdminPage() {
       setNotes('');
       setTech('');
       setDescription('');
-      setScreenshotUrl('');
-      setFile(null);
+      setUploadedUrls([]);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       showSuccess('Project saved.');
       await loadProjects();
     } catch (err: any) {
@@ -320,25 +320,42 @@ export default function AdminPage() {
             className="w-full bg-white/5 border border-white/20 rounded-lg px-4 py-3"
           />
 
-          <div className="flex items-center gap-3">
+          <div>
+            <label className="block text-sm text-white/50 mb-2">
+              Screenshots — select multiple at once. First one is the cover shown on the pinned
+              intro, the rest fill out the scroll-through gallery.
+            </label>
             <input
+              ref={fileInputRef}
               type="file"
               accept="image/*"
-              onChange={(e) => setFile(e.target.files?.[0] || null)}
+              multiple
+              onChange={(e) => handleFilesSelected(e.target.files)}
               className="text-sm"
             />
-            <button
-              onClick={uploadFile}
-              disabled={!file || uploading}
-              className="bg-white/10 px-4 py-2 rounded-lg text-sm disabled:opacity-40"
-            >
-              {uploading ? 'Uploading…' : 'Upload screenshot'}
-            </button>
+            {uploading && <p className="text-white/50 text-sm mt-2">Uploading…</p>}
+            {uploadedUrls.length > 0 && (
+              <div className="flex flex-wrap gap-2 mt-3">
+                {uploadedUrls.map((url, i) => (
+                  <div key={url} className="relative">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={url} alt="" className="w-20 h-20 object-cover rounded-lg" />
+                    {i === 0 && (
+                      <span className="absolute -top-2 -left-2 bg-white text-black text-[10px] px-1.5 py-0.5 rounded">
+                        cover
+                      </span>
+                    )}
+                    <button
+                      onClick={() => removeUploaded(url)}
+                      className="absolute -top-2 -right-2 bg-black border border-white/30 rounded-full w-5 h-5 text-xs"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-          {screenshotUrl && (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img src={screenshotUrl} alt="screenshot preview" className="w-40 rounded-lg" />
-          )}
 
           <textarea
             placeholder="Rough notes about the project (AI turns this into copy)"
@@ -366,7 +383,7 @@ export default function AdminPage() {
 
           <button
             onClick={saveProject}
-            disabled={saving || !title || !liveUrl}
+            disabled={saving || !title || !liveUrl || uploading}
             className="w-full bg-white text-black py-3 rounded-lg font-medium disabled:opacity-40"
           >
             {saving ? 'Saving…' : 'Save Project'}
@@ -389,7 +406,10 @@ export default function AdminPage() {
               >
                 <div>
                   <p className="font-medium">{p.title}</p>
-                  <p className="text-white/50 text-sm">{p.live_url}</p>
+                  <p className="text-white/50 text-sm">
+                    {p.live_url} · {projectScreenshots(p).length} screenshot
+                    {projectScreenshots(p).length === 1 ? '' : 's'}
+                  </p>
                 </div>
                 <button onClick={() => deleteProject(p.id)} className="text-oct-pink text-sm">
                   Delete
