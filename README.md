@@ -1,6 +1,6 @@
 # Octopus Fur — Portfolio
 
-Next.js 14 + Tailwind v3 + Framer Motion + Supabase + Groq.
+Next.js 14 + Tailwind v3 + Framer Motion + Supabase + Groq. Installable web app.
 
 ## Setup
 
@@ -21,15 +21,9 @@ npm run dev
 
 ## What's live
 
-- `/` — Hero (color switcher), About, Projects (pulled live from Supabase `portfolio_projects`), Footer (social links from `portfolio_social_links`)
+- `/` — Hero, Marquee, About, Services, Projects (live from Supabase `portfolio_projects`), Contact (links from `portfolio_social_links`)
 - `/admin/login` — password gate
-- `/admin` — add/delete projects, upload screenshots (stored in existing `octopusfur-media` bucket under `portfolio/`), generate write-ups via Groq, edit social links
-
-## Still needed
-
-- Real hero composite image (currently a placeholder box in `components/Hero.tsx`)
-- App icons for `public/manifest.json` (192px / 512px) — once logo is ready
-- `npx tsc --noEmit` and `npm run build` before deploying, per usual workflow
+- `/admin` — add, edit and delete projects, upload screenshots (`octopusfur-media` bucket), generate write-ups with Groq, set the hero portrait and social links
 
 ## Data
 

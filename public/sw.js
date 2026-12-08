@@ -1,6 +1,6 @@
 // Bump this on every meaningful change so old installed SWs replace themselves
 // instead of continuing to serve a stale cache from before a deploy.
-const CACHE = 'octopus-fur-v2';
+const CACHE = 'octopus-fur-v3';
 const SHELL = ['/', '/manifest.json'];
 
 self.addEventListener('install', (event) => {

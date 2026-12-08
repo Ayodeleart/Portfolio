@@ -2,10 +2,10 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Octopus Fur',
-  description: 'Art meets development. Portfolio of Octopus Fur.',
+  title: 'Octopus Fur -- 3D Creator',
+  description: 'Portfolio of Octopus Fur, 3D creator.',
   manifest: '/manifest.json',
-  themeColor: '#FF4C00',
+  themeColor: '#0C0C0C',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
@@ -24,7 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Ruslan+Display&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700;800;900&family=Ruslan+Display&display=swap"
           rel="stylesheet"
         />
       </head>

@@ -28,7 +28,9 @@ export default function AdminPage() {
   const [generating, setGenerating] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLElement>(null);
 
   const showError = (text: string) => setBanner({ type: 'error', text });
   const showSuccess = (text: string) => setBanner({ type: 'success', text });
@@ -188,32 +190,58 @@ export default function AdminPage() {
     setUploadedUrls((prev) => prev.filter((u) => u !== url));
   };
 
+  const resetForm = () => {
+    setEditingId(null);
+    setTitle('');
+    setLiveUrl('');
+    setNotes('');
+    setTech('');
+    setDescription('');
+    setUploadedUrls([]);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const editProject = (p: Project) => {
+    resetForm();
+    setBanner(null);
+    setEditingId(p.id);
+    setTitle(p.title);
+    setLiveUrl(p.live_url || '');
+    setTech((p.tech || []).join(', '));
+    setDescription(p.description || '');
+    setUploadedUrls(projectScreenshots(p));
+    formRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const makeCover = (url: string) => {
+    setUploadedUrls((prev) => [url, ...prev.filter((u) => u !== url)]);
+  };
+
   const saveProject = async () => {
     setSaving(true);
     setBanner(null);
     try {
-      const res = await fetch('/api/admin/projects', {
-        method: 'POST',
+      const fields = {
+        title,
+        description,
+        live_url: liveUrl,
+        tech: tech.split(',').map((t) => t.trim()).filter(Boolean),
+      };
+      // Create takes the whole gallery; update takes the cover separately.
+      const res = await fetch(editingId ? `/api/admin/projects/${editingId}` : '/api/admin/projects', {
+        method: editingId ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title,
-          description,
-          live_url: liveUrl,
-          images: uploadedUrls,
-          tech: tech.split(',').map((t) => t.trim()).filter(Boolean),
-        }),
+        body: JSON.stringify(
+          editingId
+            ? { ...fields, screenshot_url: uploadedUrls[0] || null, images: uploadedUrls.slice(1) }
+            : { ...fields, images: uploadedUrls }
+        ),
       });
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || 'Save failed');
 
-      setTitle('');
-      setLiveUrl('');
-      setNotes('');
-      setTech('');
-      setDescription('');
-      setUploadedUrls([]);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      showSuccess('Project saved.');
+      resetForm();
+      showSuccess(editingId ? 'Project updated.' : 'Project saved.');
       await loadProjects();
     } catch (err: any) {
       showError(`Save failed: ${err.message}. If you were logged out, refresh and log in again.`);
@@ -228,6 +256,7 @@ export default function AdminPage() {
       const res = await fetch(`/api/admin/projects/${id}`, { method: 'DELETE' });
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || 'Delete failed');
+      if (id === editingId) resetForm();
       await loadProjects();
     } catch (err: any) {
       showError(`Delete failed: ${err.message}`);
@@ -275,7 +304,7 @@ export default function AdminPage() {
       <section>
         <h2 className="text-xl font-display mb-4">Hero Image</h2>
         <p className="text-white/50 text-sm mb-4">
-          This is the composite image shown on the homepage hero, behind the color reflection.
+          This is the portrait shown in the homepage hero. A transparent PNG works best.
         </p>
         <div className="space-y-4">
           <input
@@ -298,8 +327,8 @@ export default function AdminPage() {
         </div>
       </section>
 
-      <section className="mt-16">
-        <h2 className="text-xl font-display mb-4">Add Project</h2>
+      <section ref={formRef} className="mt-16">
+        <h2 className="text-xl font-display mb-4">{editingId ? 'Edit Project' : 'Add Project'}</h2>
         <div className="space-y-4">
           <input
             placeholder="Project title"
@@ -314,7 +343,7 @@ export default function AdminPage() {
             className="w-full bg-white/5 border border-white/20 rounded-lg px-4 py-3"
           />
           <input
-            placeholder="Tech stack (comma separated)"
+            placeholder="Category or tools (comma separated), e.g. Client"
             value={tech}
             onChange={(e) => setTech(e.target.value)}
             className="w-full bg-white/5 border border-white/20 rounded-lg px-4 py-3"
@@ -322,8 +351,8 @@ export default function AdminPage() {
 
           <div>
             <label className="block text-sm text-white/50 mb-2">
-              Screenshots — select multiple at once. First one is the cover shown on the pinned
-              intro, the rest fill out the scroll-through gallery.
+              Screenshots — select multiple at once. The card shows the first three: top left,
+              bottom left, then the large one on the right. Tap a screenshot to move it first.
             </label>
             <input
               ref={fileInputRef}
@@ -339,10 +368,15 @@ export default function AdminPage() {
                 {uploadedUrls.map((url, i) => (
                   <div key={url} className="relative">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={url} alt="" className="w-20 h-20 object-cover rounded-lg" />
+                    <img
+                      src={url}
+                      alt=""
+                      onClick={() => makeCover(url)}
+                      className="w-20 h-20 object-cover rounded-lg"
+                    />
                     {i === 0 && (
                       <span className="absolute -top-2 -left-2 bg-white text-black text-[10px] px-1.5 py-0.5 rounded">
-                        cover
+                        first
                       </span>
                     )}
                     <button
@@ -372,8 +406,9 @@ export default function AdminPage() {
             {generating ? 'Generating…' : 'Generate write-up with AI'}
           </button>
 
-          {description && (
+          {(description || editingId) && (
             <textarea
+              placeholder="Project description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={4}
@@ -386,8 +421,13 @@ export default function AdminPage() {
             disabled={saving || !title || !liveUrl || uploading}
             className="w-full bg-white text-black py-3 rounded-lg font-medium disabled:opacity-40"
           >
-            {saving ? 'Saving…' : 'Save Project'}
+            {saving ? 'Saving…' : editingId ? 'Update Project' : 'Save Project'}
           </button>
+          {editingId && (
+            <button onClick={resetForm} className="w-full border border-white/20 py-3 rounded-lg text-sm">
+              Cancel editing
+            </button>
+          )}
         </div>
       </section>
 
@@ -404,16 +444,21 @@ export default function AdminPage() {
                 key={p.id}
                 className="flex items-center justify-between bg-white/5 rounded-lg px-4 py-3"
               >
-                <div>
+                <div className="min-w-0">
                   <p className="font-medium">{p.title}</p>
-                  <p className="text-white/50 text-sm">
+                  <p className="text-white/50 text-sm break-all">
                     {p.live_url} · {projectScreenshots(p).length} screenshot
                     {projectScreenshots(p).length === 1 ? '' : 's'}
                   </p>
                 </div>
-                <button onClick={() => deleteProject(p.id)} className="text-oct-pink text-sm">
-                  Delete
-                </button>
+                <div className="flex shrink-0 gap-4 pl-3">
+                  <button onClick={() => editProject(p)} className="text-white text-sm">
+                    Edit
+                  </button>
+                  <button onClick={() => deleteProject(p.id)} className="text-oct-pink text-sm">
+                    Delete
+                  </button>
+                </div>
               </div>
             ))}
           </div>
