@@ -12,7 +12,7 @@ const DECOR = [
   { file: 'Group_134-1.2e04f3ce.png', pos: 'bottom-[8%] right-[3%] sm:right-[6%] md:right-[10%]', size: 'w-[130px] sm:w-[170px] md:w-[220px]', delay: 0.3, x: 80 },
 ];
 
-const TEXT = "With more than five years of experience in design, i focus on branding, web design, and user experience, i truly enjoy working with businesses that aim to stand out and present their best image. Let's build something incredible together!";
+const TEXT = "I'm a professional artist — art meets development. When I see a design, I don't see one use case, I see ten. That's the edge: creativity that turns ordinary work into something nobody else is building. I lean on AI to move faster, the same way it's made everything else in my life easier.";
 
 export default function AboutSection() {
   return (
@@ -32,6 +32,9 @@ export default function AboutSection() {
               About me
             </h2>
           </FadeIn>
+          <h3 className="max-w-[560px] text-center font-semibold uppercase leading-tight text-[#D7E2EA]" style={{ fontSize: 'clamp(1.4rem, 3.2vw, 2.4rem)' }}>
+            Artist first. Developer by extension.
+          </h3>
           <AnimatedText text={TEXT} className="max-w-[560px] text-center font-medium leading-relaxed text-[#D7E2EA]"
             style={{ fontSize: 'clamp(1rem, 2vw, 1.35rem)' }} />
         </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import FadeIn from './FadeIn';
-import Magnet from './Magnet';
+import LivingPortrait from './LivingPortrait';
 import { ContactButton } from './Buttons';
 
 const PORTRAIT = 'https://shrug-person-78902957.figma.site/_components/v2/d24c01ad3a56fc65e942a1f501eb73db42d7cf9a/Rectangle_40443.81459862.png';
@@ -29,13 +29,7 @@ export default function HeroSection({ portraitUrl }: { portraitUrl?: string | nu
         </FadeIn>
       </div>
 
-      <div className="absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 sm:top-auto sm:translate-y-0 sm:bottom-0 z-10 w-[280px] sm:w-[360px] md:w-[440px] lg:w-[520px]">
-        <FadeIn delay={0.6} y={30}>
-          <Magnet padding={150} strength={3}>
-            <img src={portraitUrl || PORTRAIT} alt="Octopus Fur portrait" className="w-full" />
-          </Magnet>
-        </FadeIn>
-      </div>
+      <LivingPortrait src={portraitUrl || PORTRAIT} />
 
       <div className="relative z-20 mt-auto flex items-end justify-between gap-4 px-6 md:px-10 pb-7 sm:pb-8 md:pb-10">
         <FadeIn delay={0.35} y={20}>

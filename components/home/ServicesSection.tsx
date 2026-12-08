@@ -19,11 +19,8 @@ export default function ServicesSection() {
       <div className="mx-auto max-w-5xl">
         {SERVICES.map(([name, description], i) => (
           <FadeIn key={name} delay={i * 0.1}>
-            <div className="flex items-center gap-5 sm:gap-8 md:gap-12 py-8 sm:py-10 md:py-12"
+            <div className="py-8 sm:py-10 md:py-12"
               style={{ borderTop: i ? '1px solid rgba(12, 12, 12, 0.15)' : undefined }}>
-              <span className="shrink-0 font-black leading-none" style={{ fontSize: 'clamp(3rem, 10vw, 140px)' }}>
-                {String(i + 1).padStart(2, '0')}
-              </span>
               <div className="flex flex-col gap-2">
                 <h3 className="font-medium uppercase" style={{ fontSize: 'clamp(1rem, 2.2vw, 2.1rem)' }}>{name}</h3>
                 <p className="max-w-2xl font-light leading-relaxed opacity-60" style={{ fontSize: 'clamp(0.85rem, 1.6vw, 1.25rem)' }}>{description}</p>

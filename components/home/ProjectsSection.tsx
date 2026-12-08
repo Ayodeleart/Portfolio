@@ -59,9 +59,6 @@ function Card({ project, index, total, progress }: {
       >
         <div className="mb-4 flex flex-wrap items-center justify-between gap-4 md:mb-6">
           <div className="flex min-w-0 items-center gap-4 text-[#D7E2EA] md:gap-8">
-            <span className="font-black leading-none" style={{ fontSize: 'clamp(3rem, 10vw, 140px)' }}>
-              {String(index + 1).padStart(2, '0')}
-            </span>
             <div className="min-w-0">
               <p className="text-xs font-light uppercase tracking-widest opacity-60 sm:text-sm">{(project.tech || []).join(' · ')}</p>
               <h3 className="break-words font-medium uppercase" style={{ fontSize: 'clamp(1rem, 2.2vw, 2.1rem)' }}>{project.title}</h3>
