@@ -75,3 +75,11 @@ body {
 @media (min-width: 640px) { .hero-portrait-wrap { width: 500px; } }
 @media (min-width: 768px) { .hero-portrait-wrap { width: 600px; } }
 @media (min-width: 1024px) { .hero-portrait-wrap { width: clamp(640px, 78vh, 46vw); } }
+
+/* gothic lettering for the name */
+.raven-word {
+  font-family: 'Pirata One', serif;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+}

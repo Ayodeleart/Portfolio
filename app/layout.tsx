@@ -1,19 +1,20 @@
 import type { Metadata } from 'next';
+import '@fontsource/pirata-one';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Octopus Fur -- 3D Creator',
-  description: 'Portfolio of Octopus Fur, 3D creator.',
+  title: 'Raven -- 3D Creator',
+  description: 'Portfolio of Raven, 3D creator.',
   manifest: '/manifest.json',
   themeColor: '#0C0C0C',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Octopus Fur',
+    title: 'Raven',
   },
   icons: {
-    icon: '/icon-192.png',
-    apple: '/icon-192.png',
+    icon: '/raven-192.png',
+    apple: '/raven-apple.png',
   },
 };
 

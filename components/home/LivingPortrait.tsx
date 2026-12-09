@@ -12,7 +12,7 @@ export default function LivingPortrait({ src }: { src: string }) {
       <FadeIn delay={0.6} y={30}>
         <div className="hero-portrait-inner">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img id="faceFallback" src={src} alt="Octopus Fur portrait" />
+          <img id="faceFallback" src={src} alt="Raven portrait" />
           <canvas id="faceGl" aria-hidden="true" />
           <div id="faceProps" aria-hidden="true">
             <svg id="faceFly" viewBox="0 0 32 32"><path className="wing" d="M15 15C12 9.500 4.500 8.500 2 13c2.500 4.500 10 4.500 13 2z"/><path className="wing r" d="M17 15c3-5.500 10.500-6.500 13-2-2.500 4.500-10 4.500-13 2z"/><ellipse cx="16" cy="19.500" rx="4" ry="6.500"/><circle cx="16" cy="11.500" r="3.300"/></svg>

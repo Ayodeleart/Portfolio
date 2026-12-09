@@ -14,11 +14,15 @@ export default function ContactSection({ links }: { links: { platform: string; u
           </a>
         ))}
       </div>
-      <p aria-hidden="true" className="hero-heading mt-10 w-full select-none text-center font-black uppercase leading-[0.85] tracking-tight"
-        style={{ fontSize: '21.5vw' }}>
-        Octopus<br />Fur
+      {/* screen blending drops the GIF's black background into the dark footer */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/raven-flight.gif" alt="" width={433} height={300} loading="lazy"
+        className="pointer-events-none mt-6 h-auto w-full max-w-[640px] mix-blend-screen" />
+      <p aria-hidden="true" className="raven-word hero-heading -mt-6 w-full select-none text-center leading-none"
+        style={{ fontSize: '44vw' }}>
+        Raven
       </p>
-      <span className="text-sm font-light opacity-40">© {new Date().getFullYear()} Octopus Fur</span>
+      <span className="text-sm font-light opacity-40">© {new Date().getFullYear()} Raven</span>
     </footer>
   );
 }

@@ -1,4 +1,4 @@
-# Octopus Fur — Portfolio
+# Raven — Portfolio
 
 Next.js 14 + Tailwind v3 + Framer Motion + Supabase + Groq. Installable web app.
 

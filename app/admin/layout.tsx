@@ -1,13 +1,13 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Octopus Fur Admin',
+  title: 'Raven Admin',
   manifest: '/admin-manifest.json',
   themeColor: '#000000',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'OF Admin',
+    title: 'Raven Admin',
   },
 };
 

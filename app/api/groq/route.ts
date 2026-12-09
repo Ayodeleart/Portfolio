@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
         {
           role: 'system',
           content:
-            'You write short, confident portfolio project descriptions for a developer/artist named Octopus Fur. 2-3 sentences, no fluff, no marketing cliches, plain direct language.',
+            'You write short, confident portfolio project descriptions for a developer/artist named Raven. 2-3 sentences, no fluff, no marketing cliches, plain direct language.',
         },
         {
           role: 'user',
