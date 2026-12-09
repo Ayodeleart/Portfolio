@@ -1,7 +1,8 @@
 'use client';
 
 import FadeIn from './FadeIn';
-import LivingPortrait from './LivingPortrait';
+import LenticularCard from './LenticularCard';
+import { parseFrames } from '@/lib/frames';
 import { ContactButton } from './Buttons';
 
 const PORTRAIT = 'https://shrug-person-78902957.figma.site/_components/v2/d24c01ad3a56fc65e942a1f501eb73db42d7cf9a/Rectangle_40443.81459862.png';
@@ -10,6 +11,8 @@ const LINKS = [
 ];
 
 export default function HeroSection({ portraitUrl }: { portraitUrl?: string | null }) {
+  const parsed = parseFrames(portraitUrl);
+  const frames = parsed.length ? parsed : [PORTRAIT];
   return (
     <section className="relative flex h-screen supports-[height:100svh]:h-[100svh] flex-col" style={{ overflowX: 'clip' }}>
       <FadeIn as="nav" delay={0} y={-20} className="relative z-20 flex justify-between px-6 md:px-10 pt-6 md:pt-8">
@@ -29,7 +32,7 @@ export default function HeroSection({ portraitUrl }: { portraitUrl?: string | nu
         </FadeIn>
       </div>
 
-      <LivingPortrait src={portraitUrl || PORTRAIT} />
+      <LenticularCard frames={frames} />
 
       <div className="relative z-20 mt-auto flex items-end justify-between gap-4 px-6 md:px-10 pb-7 sm:pb-8 md:pb-10">
         <FadeIn delay={0.35} y={20}>

@@ -1,5 +1,6 @@
 'use client';
 
+import { parseFrames, serializeFrames } from '@/lib/frames';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { supabasePublic } from '@/lib/supabase';
@@ -14,8 +15,8 @@ export default function AdminPage() {
   const [banner, setBanner] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
   // hero image
-  const [heroImageUrl, setHeroImageUrl] = useState('');
-  const [heroFile, setHeroFile] = useState<File | null>(null);
+  const [heroFrames, setHeroFrames] = useState<string[]>([]);
+  const [heroUploading, setHeroUploading] = useState(false);
   const [heroSaving, setHeroSaving] = useState(false);
 
   // form state
@@ -85,7 +86,7 @@ export default function AdminPage() {
       const res = await fetch('/api/admin/settings');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load settings');
-      setHeroImageUrl(data.settings?.hero_image_url || '');
+      setHeroFrames(parseFrames(data.settings?.hero_image_url));
     } catch (err: any) {
       showError(err.message);
     }
@@ -97,47 +98,51 @@ export default function AdminPage() {
     loadSettings();
   }, []);
 
+  const addHeroFrames = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const room = 6 - heroFrames.length;
+    if (room <= 0) { showError('Six frames is the maximum. Remove one first.'); return; }
+    setHeroUploading(true);
+    setBanner(null);
+    try {
+      const urls: string[] = [];
+      for (const file of Array.from(files).slice(0, room)) urls.push(await uploadToStorage(file, 'portfolio'));
+      setHeroFrames((prev) => [...prev, ...urls]);
+    } catch (err: any) {
+      showError(`[upload step] ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setHeroUploading(false);
+    }
+  };
+
+  const moveHeroFrame = (i: number, dir: -1 | 1) => {
+    setHeroFrames((prev) => {
+      const next = prev.slice();
+      const j = i + dir;
+      if (j < 0 || j >= next.length) return prev;
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+  };
+
   const saveHeroImage = async () => {
+    if (heroFrames.length === 0) { showError('Add at least one picture first'); return; }
     setHeroSaving(true);
     setBanner(null);
-
-    let urlToSave = heroImageUrl;
-
-    if (heroFile) {
-      try {
-        urlToSave = await uploadToStorage(heroFile, 'portfolio');
-        setHeroImageUrl(urlToSave);
-      } catch (err: any) {
-        showError(`[upload step] ${err instanceof Error ? err.message : String(err)}`);
-        setHeroSaving(false);
-        return;
-      }
-    }
-
-    if (!urlToSave) {
-      showError('Choose an image first');
-      setHeroSaving(false);
-      return;
-    }
-
     try {
       const res = await fetch('/api/admin/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hero_image_url: urlToSave }),
+        body: JSON.stringify({ hero_image_url: serializeFrames(heroFrames) }),
       });
-
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
         const text = await res.text();
         throw new Error(`[save step] Server returned status ${res.status}, non-JSON body: ${text.slice(0, 200)}`);
       }
-
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(`[save step] ${data.error || `status ${res.status}`}`);
-
-      setHeroFile(null);
-      showSuccess('Hero image saved — live on the site now.');
+      showSuccess('Hero pictures saved — live on the site now.');
     } catch (err: any) {
       showError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -302,27 +307,42 @@ export default function AdminPage() {
       )}
 
       <section>
-        <h2 className="text-xl font-display mb-4">Hero Image</h2>
+        <h2 className="text-xl font-display mb-4">Hero Pictures</h2>
         <p className="text-white/50 text-sm mb-4">
-          This is the portrait shown in the homepage hero. A transparent PNG works best.
+          The homepage card changes picture as it tilts. Upload 4 to 6 pictures of the same shot (turned head, eyes
+          closed, different expressions), in order from left tilt to right tilt. One picture still works, without the
+          change.
         </p>
         <div className="space-y-4">
           <input
             type="file"
             accept="image/*"
-            onChange={(e) => setHeroFile(e.target.files?.[0] || null)}
+            multiple
+            disabled={heroUploading}
+            onChange={(e) => { addHeroFrames(e.target.files); e.target.value = ''; }}
             className="text-sm"
           />
-          {heroImageUrl && (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img src={heroImageUrl} alt="hero preview" className="w-48 rounded-lg" />
-          )}
+          {heroUploading && <p className="text-white/50 text-sm">Uploading…</p>}
+          <div className="flex flex-wrap gap-3">
+            {heroFrames.map((url, i) => (
+              <div key={url} className="relative">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={url} alt={`frame ${i + 1}`} className="w-24 h-32 object-cover rounded-lg bg-white/10" />
+                <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 text-xs">{i + 1}</span>
+                <div className="mt-1 flex justify-between text-sm">
+                  <button onClick={() => moveHeroFrame(i, -1)} disabled={i === 0} className="px-2 disabled:opacity-30">←</button>
+                  <button onClick={() => setHeroFrames((p) => p.filter((_, k) => k !== i))} className="text-oct-pink">Remove</button>
+                  <button onClick={() => moveHeroFrame(i, 1)} disabled={i === heroFrames.length - 1} className="px-2 disabled:opacity-30">→</button>
+                </div>
+              </div>
+            ))}
+          </div>
           <button
             onClick={saveHeroImage}
-            disabled={heroSaving || (!heroFile && !heroImageUrl)}
+            disabled={heroSaving || heroUploading || heroFrames.length === 0}
             className="bg-oct-orange px-5 py-3 rounded-lg font-medium disabled:opacity-40"
           >
-            {heroSaving ? 'Saving…' : 'Set as Hero Image'}
+            {heroSaving ? 'Saving…' : 'Save Hero Pictures'}
           </button>
         </div>
       </section>
