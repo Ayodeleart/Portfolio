@@ -357,7 +357,7 @@ export default function AdminPage() {
             className="w-full bg-white/5 border border-white/20 rounded-lg px-4 py-3"
           />
           <input
-            placeholder="Live URL"
+            placeholder="Live website URL (opens inside the project slider)"
             value={liveUrl}
             onChange={(e) => setLiveUrl(e.target.value)}
             className="w-full bg-white/5 border border-white/20 rounded-lg px-4 py-3"
