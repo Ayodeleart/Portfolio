@@ -23,8 +23,8 @@ export default function HeroSection({ portraitUrl }: { portraitUrl?: string | nu
 
       <div className="overflow-hidden">
         <FadeIn delay={0.15} y={40}>
-          <h1 className="hero-heading mt-6 sm:mt-4 md:-mt-5 w-full whitespace-nowrap text-center font-black uppercase leading-none tracking-tight text-[18.5vw]">
-            Hi, i&apos;m <span className="raven-word">Raven</span>
+          <h1 className="raven-word hero-heading mt-6 w-full whitespace-nowrap text-center text-[22vw] leading-none sm:mt-4 md:-mt-5">
+            Hi, I&apos;m Raven
           </h1>
         </FadeIn>
       </div>
