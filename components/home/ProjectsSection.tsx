@@ -8,8 +8,8 @@ import {
   useReducedMotion,
   useTransform,
   type AnimationPlaybackControls,
-  type MotionValue,
 } from 'framer-motion';
+import type * as THREE from 'three';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Project } from '@/lib/types';
@@ -33,88 +33,6 @@ const toPanels = (projects: Project[]): Panel[] =>
       tag: (p.tech || []).join(' · '),
     }));
 
-/* ------------------------------------------------------------------ */
-/* cylinder geometry                                                    */
-/* ------------------------------------------------------------------ */
-
-const ANGLE = 0.5; // radians between neighbouring panels
-const MAX_ANGLE = 1.35; // panels past this fade out behind the curve
-const SPRING = { type: 'spring', stiffness: 160, damping: 26 } as const;
-const IFRAME_W = 1000;
-const IFRAME_H = 1333; // 3:4, the panel's shape
-
-const wrap = (v: number, n: number) => ((((v + n / 2) % n) + n) % n) - n / 2;
-const mod = (v: number, n: number) => ((v % n) + n) % n;
-
-function geometry(pos: number, i: number, n: number, step: number, bend: boolean) {
-  const d = wrap(i - pos, n);
-  if (!bend) return { x: d * step, z: 0, rotateY: 0, scaleY: 1, opacity: Math.abs(d) > 2.2 ? 0 : 1, zIndex: 100 - Math.round(Math.abs(d) * 10) };
-  const R = step / ANGLE;
-  const t = d * ANGLE;
-  const k = Math.min(1, Math.abs(t) / MAX_ANGLE);
-  return {
-    x: R * Math.sin(t),
-    z: R * (Math.cos(t) - 1),
-    rotateY: (-t * 180) / Math.PI,
-    scaleY: 1 - 0.2 * k * k, // panels compress toward the edges
-    opacity: Math.abs(t) > MAX_ANGLE ? 0 : 1 - Math.max(0, (Math.abs(t) - 1.0) / (MAX_ANGLE - 1.0)),
-    zIndex: 100 - Math.round(Math.abs(d) * 10),
-  };
-}
-
-/* ------------------------------------------------------------------ */
-/* one bending panel                                                    */
-/* ------------------------------------------------------------------ */
-
-function SlidePanel({
-  panel, index, count, pos, step, width, bend, live, onOpen, label,
-}: {
-  panel: Panel; index: number; count: number; pos: MotionValue<number>; step: number; width: number;
-  bend: boolean; live: boolean; onOpen: (el: HTMLElement) => void; label: string;
-}) {
-  const g = useTransform(pos, (p) => geometry(p, index, count, step, bend));
-  const x = useTransform(g, (v) => v.x);
-  const z = useTransform(g, (v) => v.z);
-  const rotateY = useTransform(g, (v) => v.rotateY);
-  const scaleY = useTransform(g, (v) => v.scaleY);
-  const opacity = useTransform(g, (v) => v.opacity);
-  const zIndex = useTransform(g, (v) => v.zIndex);
-  const height = (width * 4) / 3;
-
-  return (
-    <motion.div
-      data-panel
-      role="button"
-      aria-label={`Open ${panel.title}`}
-      onClick={(e) => onOpen(e.currentTarget)}
-      className="absolute left-1/2 top-1/2 cursor-pointer overflow-hidden rounded-[14px] bg-[#111] shadow-[0_24px_60px_-18px_rgba(0,0,0,.9),0_0_0_1px_rgba(255,255,255,.08)]"
-      style={{
-        width, height, marginLeft: -width / 2, marginTop: -height / 2,
-        x, z, rotateY, scaleY, opacity, zIndex, willChange: 'transform, opacity',
-      }}
-    >
-      {panel.poster && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={panel.poster} alt="" className="absolute inset-0 h-full w-full object-cover object-top" draggable={false} />
-      )}
-      {live && (
-        <iframe
-          src={panel.url}
-          title={`${panel.title} preview`}
-          tabIndex={-1}
-          loading="lazy"
-          sandbox="allow-scripts allow-same-origin"
-          className="pointer-events-none absolute left-0 top-0 border-0 bg-white"
-          style={{ width: IFRAME_W, height: IFRAME_H, transform: `scale(${width / IFRAME_W})`, transformOrigin: '0 0' }}
-        />
-      )}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-4 pt-14 text-[#D7E2EA]">
-        <p className="text-[10px] font-light uppercase tracking-[0.2em] opacity-70">{label}</p>
-        <p className="font-medium uppercase leading-tight" style={{ fontSize: 'clamp(0.95rem, 1.6vw, 1.35rem)' }}>{panel.title}</p>
-      </div>
-    </motion.div>
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /* liquid-glass blast + full-screen project                             */
@@ -255,22 +173,60 @@ function Blast({ open, reduced, onDone }: { open: Open; reduced: boolean; onDone
   );
 }
 
+
 /* ------------------------------------------------------------------ */
-/* the slider                                                           */
+/* the slider: real 3D cards on a concave cylinder (three.js)           */
 /* ------------------------------------------------------------------ */
+
+const FOV = 65;
+const ASPECT = 1.35; // card width / height
+const PW = 0.96; // card width in world units; neighbouring cards are 1 apart
+const ARC = 1.1; // radians between neighbouring cards: a tight, strongly curved cylinder
+const MAX_ARC = 1.6; // cards past this angle are hidden
+const SPRING = { type: 'spring', stiffness: 160, damping: 26 } as const;
+
+const wrap = (v: number, n: number) => ((((v + n / 2) % n) + n) % n) - n / 2;
+const mod = (v: number, n: number) => ((v % n) + n) % n;
+
+/** Cover-fit poster (or a title card when there is none) with the label baked in. */
+function paintCard(ctx: CanvasRenderingContext2D, w: number, h: number, panel: Panel, no: string, img: HTMLImageElement | null) {
+  ctx.fillStyle = '#12141a';
+  ctx.fillRect(0, 0, w, h);
+  if (img) {
+    const k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    const dw = img.naturalWidth * k, dh = img.naturalHeight * k;
+    ctx.drawImage(img, (w - dw) / 2, 0, dw, dh);
+  } else {
+    ctx.fillStyle = '#D7E2EA';
+    ctx.font = `900 ${h * 0.16}px Kanit, sans-serif`;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(panel.title.toUpperCase().slice(0, 14), w * 0.07, h * 0.42);
+  }
+  const g = ctx.createLinearGradient(0, h * 0.68, 0, h);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, 'rgba(0,0,0,.85)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, h * 0.68, w, h * 0.32);
+  ctx.fillStyle = 'rgba(215,226,234,.75)';
+  ctx.font = `300 ${h * 0.034}px Kanit, sans-serif`;
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(no, w * 0.05, h * 0.9);
+  ctx.fillStyle = '#D7E2EA';
+  ctx.font = `500 ${h * 0.062}px Kanit, sans-serif`;
+  ctx.fillText(panel.title.toUpperCase().slice(0, 26), w * 0.05, h * 0.96);
+}
+
+type Api = { project: (i: number) => [number, number] | null; hit: (clientX: number, clientY: number) => number };
 
 export default function ProjectsSection({ projects }: { projects: Project[] }) {
   const reduced = !!useReducedMotion();
   const base = useMemo(() => toPanels(projects), [projects]);
-  // a ring needs enough panels to wrap around, so short lists repeat
-  const items = useMemo(() => {
-    if (base.length === 0) return [];
-    const reps = Math.max(1, Math.ceil(8 / base.length));
-    return Array.from({ length: reps * base.length }, (_, i) => ({ ...base[i % base.length], key: `${base[i % base.length].id}-${Math.floor(i / base.length)}` }));
-  }, [base]);
-  const n = items.length;
+  // a ring needs enough cards to wrap around, so short lists repeat
+  const n = base.length ? Math.max(8, Math.ceil(8 / base.length) * base.length) : 0;
 
   const viewRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const api = useRef<Api | null>(null);
   const [vw, setVw] = useState(390);
   useEffect(() => {
     const el = viewRef.current;
@@ -279,14 +235,126 @@ export default function ProjectsSection({ projects }: { projects: Project[] }) {
     ro.observe(el); setVw(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  const width = Math.round(vw < 640 ? vw * 0.62 : Math.min(420, Math.max(260, vw * 0.3)));
-  const height = Math.round((width * 4) / 3);
-  const step = width * 1.08;
+  const frac = vw < 640 ? 0.5 : 0.32; // how much of the width the centre card takes
+  const viewH = Math.round(((vw * frac) / ASPECT) * 2.05);
 
   const pos = useMotionValue(0);
   const ctl = useRef<AnimationPlaybackControls | null>(null);
   const [near, setNear] = useState(0);
-  useEffect(() => pos.on('change', (v) => setNear((c) => (c === mod(Math.round(v), n || 1) ? c : mod(Math.round(v), n || 1)))), [pos, n]);
+  useEffect(() => pos.on('change', (v) => setNear(mod(Math.round(v), n || 1))), [pos, n]);
+  const step = vw * 0.3; // pixels of drag per card
+
+  /* --- three.js scene ------------------------------------------------ */
+  useEffect(() => {
+    const el = viewRef.current, canvas = canvasRef.current;
+    if (!el || !canvas || n === 0) return;
+    let disposed = false;
+    let cleanup = () => {};
+
+    (async () => {
+      const T = await import('three');
+      if (disposed) return;
+      const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setClearColor(0x000000, 0);
+      const scene = new T.Scene();
+      const camera = new T.PerspectiveCamera(FOV, 1, 0.1, 100);
+      const R = 1 / ARC;
+      const PH = PW / ASPECT;
+
+      // one texture per project, shared by repeats
+      const cards = base.map((panel, i) => {
+        const c = document.createElement('canvas');
+        c.width = 900; c.height = Math.round(900 / ASPECT);
+        const ctx = c.getContext('2d')!;
+        const no = String(i + 1).padStart(2, '0');
+        paintCard(ctx, c.width, c.height, panel, no, null);
+        const tex = new T.CanvasTexture(c);
+        tex.colorSpace = T.SRGBColorSpace;
+        tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        const load = (src: string, onFail?: () => void) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => { paintCard(ctx, c.width, c.height, panel, no, img); tex.needsUpdate = true; schedule(); };
+          img.onerror = onFail || (() => {});
+          img.src = src;
+        };
+        if (panel.poster) load(panel.poster);
+        // no screenshot saved: try a live capture of the site, else the title card stays
+        else load(`https://image.thum.io/get/width/900/crop/667/${panel.url}`);
+        return tex;
+      });
+
+      const geo = new T.PlaneGeometry(PW, PH, 1, 1);
+      const meshes = Array.from({ length: n }, (_, i) => {
+        const mat = new T.MeshBasicMaterial({ map: cards[i % base.length], transparent: true, toneMapped: false });
+        const m = new T.Mesh(geo, mat);
+        scene.add(m);
+        return m;
+      });
+
+      let w = 1, h = 1, Dc = 3;
+      const resize = () => {
+        w = el.clientWidth; h = el.clientHeight;
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        // pull the camera back so the centre card fills `frac` of the width
+        Dc = PW / (frac * 2 * Math.tan((FOV * Math.PI) / 360) * camera.aspect);
+        camera.position.set(0, 0, Dc - R);
+        camera.lookAt(0, 0, -R);
+        camera.updateProjectionMatrix();
+        schedule();
+      };
+
+      let raf = 0;
+      const render = () => {
+        raf = 0;
+        const p = pos.get();
+        meshes.forEach((m, i) => {
+          const th = wrap(i - p, n) * ARC;
+          const a = Math.abs(th);
+          m.visible = a < MAX_ARC;
+          // the cylinder is concave toward the viewer: the sides swing forward and face the middle
+          m.position.set(R * Math.sin(th), 0, -R * Math.cos(th));
+          m.rotation.y = -th;
+          (m.material as THREE.MeshBasicMaterial).opacity = a < 1.25 ? 1 : Math.max(0, 1 - (a - 1.25) / (MAX_ARC - 1.25));
+        });
+        renderer.render(scene, camera);
+      };
+      function schedule() { if (!raf && !disposed) raf = requestAnimationFrame(render); }
+
+      const ray = new T.Raycaster();
+      const v = new T.Vector3();
+      api.current = {
+        project: (i) => {
+          meshes[i].updateMatrixWorld();
+          v.copy(meshes[i].position).project(camera);
+          const r = canvas.getBoundingClientRect();
+          return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height];
+        },
+        hit: (cx, cy) => {
+          const r = canvas.getBoundingClientRect();
+          ray.setFromCamera(new T.Vector2(((cx - r.left) / r.width) * 2 - 1, -(((cy - r.top) / r.height) * 2 - 1)), camera);
+          const hits = ray.intersectObjects(meshes.filter((m) => m.visible));
+          return hits.length ? meshes.indexOf(hits[0].object as (typeof meshes)[number]) : -1;
+        },
+      };
+
+      const off = pos.on('change', schedule);
+      const ro = new ResizeObserver(resize);
+      ro.observe(el);
+      resize();
+
+      cleanup = () => {
+        off(); ro.disconnect(); if (raf) cancelAnimationFrame(raf);
+        meshes.forEach((m) => (m.material as THREE.Material).dispose());
+        geo.dispose(); cards.forEach((t) => t.dispose()); renderer.dispose();
+        api.current = null;
+      };
+    })();
+
+    return () => { disposed = true; cleanup(); };
+  }, [base, n, frac, pos]);
 
   const snapTo = useCallback((target: number, velocity = 0) => {
     ctl.current?.stop();
@@ -321,7 +389,7 @@ export default function ProjectsSection({ projects }: { projects: Project[] }) {
     try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already released */ }
     const v = Math.max(-6, Math.min(6, d.v));
     const target = Math.round(pos.get() + v * 0.12);
-    snapTo(Math.max(d.p - 2, Math.min(d.p + 2, target)), v); // a flick travels at most two panels
+    snapTo(Math.max(d.p - 2, Math.min(d.p + 2, target)), v); // a flick travels at most two cards
   };
 
   /* horizontal wheel / trackpad; vertical scrolling still moves the page */
@@ -343,21 +411,23 @@ export default function ProjectsSection({ projects }: { projects: Project[] }) {
 
   /* open / close */
   const [open, setOpen] = useState<Open | null>(null);
-  const openAt = (i: number, el: HTMLElement) => {
-    if (suppress.current || open) return;
-    const rect = el.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+  const openIndex = (i: number) => {
+    if (suppress.current || open || i < 0) return;
+    const at = api.current?.project(i);
+    if (!at) return;
+    const [cx, cy] = at;
     const maxR = Math.hypot(Math.max(cx, window.innerWidth - cx), Math.max(cy, window.innerHeight - cy));
-    setOpen({ panel: items[i], cx, cy, maxR });
+    setOpen({ panel: base[i % base.length], cx, cy, maxR });
+  };
+  const onClick = (e: React.MouseEvent) => {
+    if (suppress.current) return;
+    openIndex(api.current?.hit(e.clientX, e.clientY) ?? -1);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowRight') { e.preventDefault(); snapTo(Math.round(pos.get()) + 1); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); snapTo(Math.round(pos.get()) - 1); }
-    if (e.key === 'Enter' && !open) {
-      const el = viewRef.current?.querySelector<HTMLElement>(`[data-index="${near}"] [data-panel]`);
-      if (el) openAt(near, el);
-    }
+    if (e.key === 'Enter' && !open) openIndex(near);
   };
 
   const current = n ? (near % base.length) + 1 : 0;
@@ -381,14 +451,6 @@ export default function ProjectsSection({ projects }: { projects: Project[] }) {
             <span>{pad(current)} / {pad(base.length)}</span>
           </div>
 
-          {/* concave, pinched ribbon */}
-          <svg width="0" height="0" className="absolute" aria-hidden="true">
-            <defs>
-              <clipPath id="rv-pinch" clipPathUnits="objectBoundingBox">
-                <path d="M0,0 Q0.5,0.15 1,0 L1,1 Q0.5,0.85 0,1 Z" />
-              </clipPath>
-            </defs>
-          </svg>
           <div
             ref={viewRef}
             tabIndex={0}
@@ -400,22 +462,15 @@ export default function ProjectsSection({ projects }: { projects: Project[] }) {
             onPointerMove={onPointerMove}
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
-            className="relative mx-auto w-full cursor-grab touch-pan-y select-none overflow-hidden bg-[#161820] outline-none active:cursor-grabbing"
-            style={{ height: Math.round(height * 1.2), clipPath: 'url(#rv-pinch)', WebkitClipPath: 'url(#rv-pinch)', perspective: 1200 }}
+            onClick={onClick}
+            className="relative mx-auto w-full cursor-grab touch-pan-y select-none overflow-hidden outline-none active:cursor-grabbing"
+            style={{ height: viewH }}
           >
-            {items.map((p, i) => {
-              const dist = Math.abs(wrap(i - near, n));
-              return (
-                <div key={p.key} data-index={i} className="contents">
-                  <SlidePanel panel={p} index={i} count={n} pos={pos} step={step} width={width} bend={!reduced}
-                    live={dist <= 2} onOpen={(el) => openAt(i, el)} label={`${pad((i % base.length) + 1)}`} />
-                </div>
-              );
-            })}
+            <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
           </div>
 
           <p className="mt-6 px-5 text-center text-[11px] font-light uppercase tracking-[0.2em] text-[#D7E2EA]/50">
-            Drag or scroll · tap a panel to open the live site
+            Drag or scroll · tap a card to open the live site
           </p>
         </>
       )}

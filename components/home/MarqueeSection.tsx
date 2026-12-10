@@ -1,34 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Project, projectScreenshots } from '@/lib/types';
 
-const IMAGES = [
-  'https://motionsites.ai/assets/hero-space-voyage-preview-eECLH3Yc.gif',
-  'https://motionsites.ai/assets/hero-codenest-preview-Cgppc2qV.gif',
-  'https://motionsites.ai/assets/hero-vex-ventures-preview-BczMFIiw.gif',
-  'https://motionsites.ai/assets/hero-stellar-ai-v2-preview-DjvxjG3C.gif',
-  'https://motionsites.ai/assets/hero-asme-preview-B_nGDnTP.gif',
-  'https://motionsites.ai/assets/hero-transform-data-preview-Cx5OU29N.gif',
-  'https://motionsites.ai/assets/hero-vitara-preview-Cjz2QYyU.gif',
-  'https://motionsites.ai/assets/hero-terra-preview-BFjrCr7T.gif',
-  'https://motionsites.ai/assets/hero-skyelite-preview-DHaZIgUv.gif',
-  'https://motionsites.ai/assets/hero-aethera-preview-DknSlcTa.gif',
-  'https://motionsites.ai/assets/hero-designpro-preview-D8c5_een.gif',
-  'https://motionsites.ai/assets/hero-stellar-ai-preview-D3HL6bw1.gif',
-  'https://motionsites.ai/assets/hero-xportfolio-preview-D4A8maiC.gif',
-  'https://motionsites.ai/assets/hero-orbit-web3-preview-BXt4OttD.gif',
-  'https://motionsites.ai/assets/hero-nexora-preview-cx5HmUgo.gif',
-  'https://motionsites.ai/assets/hero-evr-ventures-preview-DZxeVFEX.gif',
-  'https://motionsites.ai/assets/hero-planet-orbit-preview-DWAP8Z1P.gif',
-  'https://motionsites.ai/assets/hero-new-era-preview-CocuDUm9.gif',
-  'https://motionsites.ai/assets/hero-wealth-preview-B70idl_u.gif',
-  'https://motionsites.ai/assets/hero-luminex-preview-CxOP7ce6.gif',
-  'https://motionsites.ai/assets/hero-celestia-preview-0yO3jXO8.gif',
-];
-
-const triple = (a: string[]) => [...a, ...a, ...a];
-const ROW_1 = triple(IMAGES.slice(0, 11));
-const ROW_2 = triple(IMAGES.slice(11));
+/** Repeat a list until it is long enough to fill a row, then triple it for the seamless loop. */
+const fill = (a: string[], min: number) => {
+  const out: string[] = [];
+  while (out.length < min) out.push(...a);
+  return [...out, ...out, ...out];
+};
 
 function Row({ images, x }: { images: string[]; x: number }) {
   // Centred so the tripled strip covers both edges in either direction.
@@ -44,7 +24,11 @@ function Row({ images, x }: { images: string[]; x: number }) {
   );
 }
 
-export default function MarqueeSection() {
+export default function MarqueeSection({ projects }: { projects: Project[] }) {
+  // the visitor's own work: every cover and gallery screenshot, alternating between the two rows
+  const shots = Array.from(new Set(projects.flatMap(projectScreenshots)));
+  const row1 = fill(shots.filter((_, i) => i % 2 === 0), 6);
+  const row2 = fill(shots.filter((_, i) => i % 2 === 1).concat(shots.length < 2 ? shots : []), 6);
   const ref = useRef<HTMLElement>(null);
   const [offset, setOffset] = useState(0);
 
@@ -63,10 +47,12 @@ export default function MarqueeSection() {
     };
   }, []);
 
+  if (shots.length === 0) return null;
+
   return (
     <section ref={ref} className="flex flex-col gap-3 overflow-hidden bg-[#0C0C0C] pb-10 pt-24 sm:pt-32 md:pt-40">
-      <Row images={ROW_1} x={offset - 200} />
-      <Row images={ROW_2} x={-(offset - 200)} />
+      <Row images={row1} x={offset - 200} />
+      <Row images={row2} x={-(offset - 200)} />
     </section>
   );
 }
