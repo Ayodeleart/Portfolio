@@ -4,7 +4,7 @@
  *   <script src="https://YOUR-PORTFOLIO-DOMAIN/raven-showcase.js" async
  *           data-parents="https://YOUR-PORTFOLIO-DOMAIN"></script>
  *
- * Optional: data-speed="45" (pixels per second, default 45) and data-pause="1400" (ms at the bottom).
+ * Optional: data-speed="240" (pixels per second, default 240) and data-pause="1400" (ms at the bottom).
  *
  * How it stays safe: it does nothing unless the page is inside an iframe, only listens to the window
  * that embeds it, and (when data-parents is set) only to those exact origins. It never touches the
@@ -15,7 +15,7 @@
   var tag = document.currentScript;
   var allowed = ((tag && tag.getAttribute('data-parents')) || '')
     .split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-  var SPEED = Number((tag && tag.getAttribute('data-speed')) || 45);
+  var SPEED = Number((tag && tag.getAttribute('data-speed')) || 240);
   var PAUSE = Number((tag && tag.getAttribute('data-pause')) || 1400);
   var NS = 'raven-showcase';
 
@@ -36,7 +36,7 @@
       y += SPEED * dt;
       if (y >= m) { y = m; phase = 'hold'; holdUntil = now + PAUSE; }
     } else if (phase === 'hold') {
-      if (now >= holdUntil) { phase = 'up'; ret.from = y; ret.t = 0; ret.dur = Math.min(3200, Math.max(1200, m / 600 * 1000)); }
+      if (now >= holdUntil) { phase = 'up'; ret.from = y; ret.t = 0; ret.dur = Math.min(2200, Math.max(900, m / 2200 * 1000)); }
     } else if (phase === 'top') {
       if (now >= holdUntil) phase = 'down';
     } else {
@@ -76,7 +76,7 @@
     if (allowed.length && allowed.indexOf(e.origin) === -1) return;
     var d = e.data;
     if (!d || d.ns !== NS) return;
-    if (d.type === 'start') start();
+    if (d.type === 'start') { if (typeof d.speed === 'number' && d.speed >= 40 && d.speed <= 900) SPEED = d.speed; start(); }
     if (d.type === 'stop') stop();
     if (d.type === 'ping') ready();
   });

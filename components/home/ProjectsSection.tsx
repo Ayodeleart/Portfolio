@@ -58,10 +58,10 @@ function geometry(pos: number, i: number, n: number, step: number, bend: boolean
 /* ------------------------------------------------------------------ */
 
 function SlidePanel({
-  panel, index, count, pos, step, width, bend, active, onSelect, label,
+  panel, index, count, pos, step, width, bend, active, showImg, onSelect, label,
 }: {
   panel: Panel; index: number; count: number; pos: MotionValue<number>; step: number; width: number;
-  bend: boolean; active: boolean; onSelect: () => void; label: string;
+  bend: boolean; active: boolean; showImg: boolean; onSelect: () => void; label: string;
 }) {
   const g = useTransform(pos, (p) => geometry(p, index, count, step, bend));
   const x = useTransform(g, (v) => v.x);
@@ -83,8 +83,10 @@ function SlidePanel({
       }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={panel.poster} alt={`${panel.title} screen`} draggable={false} loading="lazy" decoding="async"
-        className="absolute inset-0 h-full w-full select-none object-cover" />
+      {showImg && (
+        <img src={panel.poster} alt={`${panel.title} screen`} draggable={false} decoding="async"
+          className="absolute inset-0 h-full w-full select-none object-cover" />
+      )}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-3 pt-10 text-[#D7E2EA]">
         <p className="text-[10px] font-light uppercase tracking-[0.2em] opacity-70">{label}</p>
         <p className="truncate font-medium uppercase leading-tight" style={{ fontSize: 'clamp(0.85rem, 1.4vw, 1.2rem)' }}>{panel.title}</p>
@@ -219,7 +221,7 @@ export default function ProjectsSection({ projects }: { projects: Project[] }) {
               return (
                 <div key={p.key} data-index={i} className="contents">
                   <SlidePanel panel={p} index={i} count={n} pos={pos} step={step} width={width} bend={!reduced}
-                    active={i === near} onSelect={() => snapTo(Math.round(pos.get()) + wrap(i - Math.round(pos.get()), n))} label={`${pad((i % base.length) + 1)}`} />
+                    active={i === near} showImg={Math.abs(wrap(i - near, n)) <= 2} onSelect={() => snapTo(Math.round(pos.get()) + wrap(i - Math.round(pos.get()), n))} label={`${pad((i % base.length) + 1)}`} />
                 </div>
               );
             })}

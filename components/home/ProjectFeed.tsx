@@ -1,7 +1,7 @@
 'use client';
 
 import { useReducedMotion } from 'framer-motion';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Project } from '@/lib/types';
 import FadeIn from './FadeIn';
 import { Blast, type Open } from './Blast';
@@ -22,10 +22,10 @@ const toItems = (projects: Project[]): Item[] =>
       category: (p.tech || []).filter((t) => t !== 'showcase').join(' · ') || 'Website',
     }));
 
-function FeedCard({ item, index, reduced, onOpen }: { item: Item; index: number; reduced: boolean; onOpen: (el: HTMLElement, item: Item) => void }) {
+function FeedCard({ item, mounted, reduced, onOpen, register }: { item: Item; mounted: boolean; reduced: boolean; onOpen: (el: HTMLElement, item: Item) => void; register: (id: string, el: HTMLElement | null) => void }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const [mounted, setMounted] = useState(false); // near the viewport: load the site
+  const [alive, setAlive] = useState(false); // the frame exists in the page
   const [visible, setVisible] = useState(false); // actually on screen: let it scroll
   const [loaded, setLoaded] = useState(false);
   const [ready, setReady] = useState(0);
@@ -35,31 +35,31 @@ function FeedCard({ item, index, reduced, onOpen }: { item: Item; index: number;
   useEffect(() => {
     const el = cardRef.current;
     if (!el) return;
-    const near = new IntersectionObserver(([e]) => setMounted(e.isIntersecting), { rootMargin: '250% 0px' });
     const vis = new IntersectionObserver(([e]) => setVisible(e.isIntersecting && e.intersectionRatio >= 0.35), { threshold: [0, 0.35, 0.6] });
     const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
-    near.observe(el); vis.observe(el); ro.observe(el);
+    vis.observe(el); ro.observe(el); register(item.id, el);
     setBox({ w: el.clientWidth, h: el.clientHeight });
-    return () => { near.disconnect(); vis.disconnect(); ro.disconnect(); };
-  }, []);
+    return () => { vis.disconnect(); ro.disconnect(); register(item.id, null); };
+  }, [item.id, register]);
 
-  useEffect(() => { if (!mounted) { setLoaded(false); setReady(0); } }, [mounted]);
-
-  // the first cards start loading as soon as the page is idle, so they are already live when scrolled to
+  // load / unload. Unloading first points the frame at a blank page so the phone really frees the site's memory.
   useEffect(() => {
-    if (index > 1) return;
-    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (n: number) => void };
-    if (w.requestIdleCallback) {
-      const id = w.requestIdleCallback(() => setMounted(true), { timeout: 1500 });
-      return () => w.cancelIdleCallback?.(id);
+    if (mounted) {
+      setAlive(true);
+      const f = frameRef.current;
+      if (f && f.src === 'about:blank') f.src = item.url;
+      return;
     }
-    const id = window.setTimeout(() => setMounted(true), 800);
-    return () => window.clearTimeout(id);
-  }, [index]);
+    const f = frameRef.current;
+    if (!f) return;
+    f.src = 'about:blank';
+    const t = window.setTimeout(() => { setAlive(false); setLoaded(false); setReady(0); }, 200);
+    return () => window.clearTimeout(t);
+  }, [mounted, item.url]);
 
   // the site announces itself; the portfolio only asks it to start or stop (postMessage, no cross-origin access)
   useEffect(() => {
-    if (!mounted || !origin) return;
+    if (!alive || !origin) return;
     const on = (e: MessageEvent) => {
       if (e.origin !== origin || e.source !== frameRef.current?.contentWindow) return;
       const d = e.data;
@@ -67,12 +67,12 @@ function FeedCard({ item, index, reduced, onOpen }: { item: Item; index: number;
     };
     window.addEventListener('message', on);
     return () => window.removeEventListener('message', on);
-  }, [mounted, origin]);
+  }, [alive, origin]);
 
-  const go = ready > 0 && visible && !reduced && mounted;
+  const go = ready > 0 && visible && !reduced && mounted && alive;
   useEffect(() => {
     if (!ready || !origin) return;
-    frameRef.current?.contentWindow?.postMessage({ ns: 'raven-showcase', type: go ? 'start' : 'stop' }, origin);
+    frameRef.current?.contentWindow?.postMessage({ ns: 'raven-showcase', type: go ? 'start' : 'stop', speed: 230 }, origin);
   }, [go, ready, origin]);
 
   // always the desktop layout: the site is rendered 1280px wide and scaled down to fit the card
@@ -89,7 +89,7 @@ function FeedCard({ item, index, reduced, onOpen }: { item: Item; index: number;
           <div className="absolute inset-0 flex items-center justify-center text-[11px] uppercase tracking-[0.25em] text-[#D7E2EA]/35">
             Loading live site
           </div>
-          {mounted && box.w > 0 && (
+          {alive && box.w > 0 && (
             <iframe
               ref={frameRef}
               src={item.url}
@@ -129,6 +129,48 @@ export default function ProjectFeed({ projects }: { projects: Project[] }) {
   const items = toItems(projects);
   const [open, setOpen] = useState<Open | null>(null);
 
+  /* Only the few cards nearest the middle of the screen keep a live site loaded. Full desktop pages are
+     heavy, and phones crash when many load at once. */
+  const els = useRef(new Map<string, HTMLElement>());
+  const [live, setLive] = useState<Set<string>>(new Set());
+  const ioRef = useRef<IntersectionObserver | null>(null);
+  const nearIds = useRef(new Set<string>());
+  const MAX_LIVE = 2;
+  const recompute = useRef(() => {});
+  recompute.current = () => {
+    const mid = window.innerHeight / 2;
+    const ranked = Array.from(nearIds.current)
+      .map((id) => {
+        const el = els.current.get(id);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { id, d: Math.abs(r.top + r.height / 2 - mid) };
+      })
+      .filter((x): x is { id: string; d: number } => !!x)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, MAX_LIVE)
+      .map((x) => x.id);
+    setLive((prev) => (prev.size === ranked.length && ranked.every((id) => prev.has(id)) ? prev : new Set(ranked)));
+  };
+  useEffect(() => {
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        const id = (e.target as HTMLElement).dataset.feedId!;
+        if (e.isIntersecting) nearIds.current.add(id); else nearIds.current.delete(id);
+      }
+      recompute.current();
+    }, { rootMargin: '90% 0px' });
+    ioRef.current = io;
+    els.current.forEach((el) => io.observe(el));
+    return () => { io.disconnect(); ioRef.current = null; };
+  }, []);
+  const register = useCallback((id: string, el: HTMLElement | null) => {
+    const prev = els.current.get(id);
+    if (prev && prev !== el) ioRef.current?.unobserve(prev);
+    if (el) { el.dataset.feedId = id; els.current.set(id, el); ioRef.current?.observe(el); }
+    else { els.current.delete(id); nearIds.current.delete(id); }
+  }, []);
+
   const openAt = (el: HTMLElement, item: Item) => {
     if (open) return;
     const r = el.getBoundingClientRect();
@@ -150,8 +192,8 @@ export default function ProjectFeed({ projects }: { projects: Project[] }) {
         <p className="text-center font-light text-[#D7E2EA]/60">No projects published yet.</p>
       ) : (
         <div className="mx-auto flex max-w-5xl flex-col gap-14 px-5 sm:gap-20 sm:px-8 md:px-10">
-          {items.map((item, i) => (
-            <FeedCard key={item.id} item={item} index={i} reduced={reduced} onOpen={openAt} />
+          {items.map((item) => (
+            <FeedCard key={item.id} item={item} mounted={live.has(item.id)} reduced={reduced} onOpen={openAt} register={register} />
           ))}
         </div>
       )}
