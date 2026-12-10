@@ -20,7 +20,7 @@ import FadeIn from './FadeIn';
 /* is hard-coded, add or replace projects in /admin.                    */
 /* ------------------------------------------------------------------ */
 
-type Panel = { id: string; title: string; url: string; poster: string | null; tag: string };
+type Panel = { id: string; title: string; url: string; poster: string | null; tag: string; showcase: boolean };
 
 const toPanels = (projects: Project[]): Panel[] =>
   projects
@@ -30,7 +30,8 @@ const toPanels = (projects: Project[]): Panel[] =>
       title: p.title,
       url: p.live_url,
       poster: p.screenshot_url,
-      tag: (p.tech || []).join(' · '),
+      tag: (p.tech || []).filter((t) => t !== 'showcase').join(' · '),
+      showcase: (p.tech || []).includes('showcase'),
     }));
 
 /* ------------------------------------------------------------------ */
@@ -39,7 +40,7 @@ const toPanels = (projects: Project[]): Panel[] =>
 
 const ANGLE = 0.5; // radians between neighbouring panels
 const MAX_ANGLE = 1.35; // panels past this fade out behind the curve
-const SPRING = { type: 'spring', stiffness: 160, damping: 26 } as const;
+const SPRING = { type: 'spring', stiffness: 300, damping: 30, mass: 0.8 } as const;
 const IFRAME_W = 1000;
 const IFRAME_H = 1333; // 3:4, the panel's shape
 
@@ -67,10 +68,10 @@ function geometry(pos: number, i: number, n: number, step: number, bend: boolean
 /* ------------------------------------------------------------------ */
 
 function SlidePanel({
-  panel, index, count, pos, step, width, bend, live, active, onOpen, onSelect, label,
+  panel, index, count, pos, step, width, bend, live, active, run, onOpen, onSelect, label,
 }: {
   panel: Panel; index: number; count: number; pos: MotionValue<number>; step: number; width: number;
-  bend: boolean; live: boolean; active: boolean; onOpen: (el: HTMLElement) => void; onSelect: () => void; label: string;
+  bend: boolean; live: boolean; active: boolean; run: boolean; onOpen: (el: HTMLElement) => void; onSelect: () => void; label: string;
 }) {
   const g = useTransform(pos, (p) => geometry(p, index, count, step, bend));
   const x = useTransform(g, (v) => v.x);
@@ -80,6 +81,33 @@ function SlidePanel({
   const opacity = useTransform(g, (v) => v.opacity);
   const zIndex = useTransform(g, (v) => v.zIndex);
   const height = (width * 4) / 3;
+
+  /* showcase mode: the site scrolls itself when asked. Only a postMessage, no cross-origin access */
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const origin = useMemo(() => { try { return new URL(panel.url).origin; } catch { return ''; } }, [panel.url]);
+  const [readyTick, setReadyTick] = useState(0);
+  const [interrupted, setInterrupted] = useState(false);
+  useEffect(() => {
+    if (!panel.showcase || !origin) return;
+    const on = (e: MessageEvent) => {
+      if (e.origin !== origin || e.source !== frameRef.current?.contentWindow) return;
+      const d = e.data;
+      if (!d || d.ns !== 'raven-showcase') return;
+      if (d.type === 'ready') setReadyTick((t) => t + 1);
+      if (d.type === 'interrupted') setInterrupted(true);
+    };
+    window.addEventListener('message', on);
+    // a server-rendered frame can finish loading before this listener exists, so ask it to say hello again
+    frameRef.current?.contentWindow?.postMessage({ ns: 'raven-showcase', type: 'ping' }, origin);
+    return () => window.removeEventListener('message', on);
+  }, [panel.showcase, origin, live]);
+  useEffect(() => { if (!active) setInterrupted(false); }, [active]);
+  useEffect(() => { if (!live) setReadyTick(0); }, [live]);
+  const go = panel.showcase && readyTick > 0 && active && run && !interrupted;
+  useEffect(() => {
+    if (!panel.showcase || !origin || readyTick === 0) return;
+    frameRef.current?.contentWindow?.postMessage({ ns: 'raven-showcase', type: go ? 'start' : 'stop' }, origin);
+  }, [go, readyTick, panel.showcase, origin]);
 
   return (
     <motion.div
@@ -93,6 +121,8 @@ function SlidePanel({
     >
       {live && (
         <iframe
+          ref={frameRef}
+          onLoad={() => { if (panel.showcase && origin) frameRef.current?.contentWindow?.postMessage({ ns: 'raven-showcase', type: 'ping' }, origin); }}
           src={panel.url}
           title={`${panel.title} preview`}
           tabIndex={active ? 0 : -1}
@@ -289,6 +319,30 @@ export default function ProjectsSection({ projects }: { projects: Project[] }) {
   const pos = useMotionValue(0);
   const ctl = useRef<AnimationPlaybackControls | null>(null);
   const [near, setNear] = useState(0);
+  // few live sites at once keeps phones from running out of memory; a site stays loaded until it is two away
+  const [liveSet, setLiveSet] = useState<Set<number>>(() => new Set([0]));
+  useEffect(() => {
+    if (!n) return;
+    setLiveSet((prev) => {
+      const next = new Set<number>();
+      for (let i = 0; i < n; i++) {
+        const dd = Math.abs(wrap(i - near, n));
+        if (dd <= 1 || (prev.has(i) && dd <= 2)) next.add(i);
+      }
+      return next;
+    });
+  }, [near, n]);
+  const [onScreen, setOnScreen] = useState(false);
+  const [tabVisible, setTabVisible] = useState(true);
+  useEffect(() => {
+    const el = viewRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting && e.intersectionRatio > 0.25), { threshold: [0, 0.25, 0.5] });
+    io.observe(el);
+    const vis = () => setTabVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', vis);
+    return () => { io.disconnect(); document.removeEventListener('visibilitychange', vis); };
+  }, [n]);
   useEffect(() => pos.on('change', (v) => setNear((c) => (c === mod(Math.round(v), n || 1) ? c : mod(Math.round(v), n || 1)))), [pos, n]);
 
   const snapTo = useCallback((target: number, velocity = 0) => {
@@ -323,7 +377,7 @@ export default function ProjectsSection({ projects }: { projects: Project[] }) {
     setTimeout(() => { suppress.current = false; }, 0);
     try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already released */ }
     const v = Math.max(-6, Math.min(6, d.v));
-    const target = Math.round(pos.get() + v * 0.12);
+    const target = Math.round(pos.get() + v * 0.2);
     snapTo(Math.max(d.p - 2, Math.min(d.p + 2, target)), v); // a flick travels at most two panels
   };
 
@@ -403,7 +457,7 @@ export default function ProjectsSection({ projects }: { projects: Project[] }) {
               return (
                 <div key={p.key} data-index={i} className="contents">
                   <SlidePanel panel={p} index={i} count={n} pos={pos} step={step} width={width} bend={!reduced}
-                    live={dist <= 2} active={i === near} onSelect={() => snapTo(Math.round(pos.get()) + wrap(i - Math.round(pos.get()), n))} onOpen={(el) => openAt(i, el)} label={`${pad((i % base.length) + 1)}`} />
+                    live={liveSet.has(i)} active={i === near} run={onScreen && tabVisible && !open} onSelect={() => snapTo(Math.round(pos.get()) + wrap(i - Math.round(pos.get()), n))} onOpen={(el) => openAt(i, el)} label={`${pad((i % base.length) + 1)}`} />
                 </div>
               );
             })}
