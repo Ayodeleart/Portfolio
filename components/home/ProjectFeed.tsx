@@ -35,7 +35,7 @@ function FeedCard({ item, index, reduced, onOpen }: { item: Item; index: number;
   useEffect(() => {
     const el = cardRef.current;
     if (!el) return;
-    const near = new IntersectionObserver(([e]) => setMounted(e.isIntersecting), { rootMargin: '60% 0px' });
+    const near = new IntersectionObserver(([e]) => setMounted(e.isIntersecting), { rootMargin: '250% 0px' });
     const vis = new IntersectionObserver(([e]) => setVisible(e.isIntersecting && e.intersectionRatio >= 0.35), { threshold: [0, 0.35, 0.6] });
     const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
     near.observe(el); vis.observe(el); ro.observe(el);
@@ -44,6 +44,18 @@ function FeedCard({ item, index, reduced, onOpen }: { item: Item; index: number;
   }, []);
 
   useEffect(() => { if (!mounted) { setLoaded(false); setReady(0); } }, [mounted]);
+
+  // the first cards start loading as soon as the page is idle, so they are already live when scrolled to
+  useEffect(() => {
+    if (index > 1) return;
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (n: number) => void };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(() => setMounted(true), { timeout: 1500 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const id = window.setTimeout(() => setMounted(true), 800);
+    return () => window.clearTimeout(id);
+  }, [index]);
 
   // the site announces itself; the portfolio only asks it to start or stop (postMessage, no cross-origin access)
   useEffect(() => {
@@ -63,8 +75,8 @@ function FeedCard({ item, index, reduced, onOpen }: { item: Item; index: number;
     frameRef.current?.contentWindow?.postMessage({ ns: 'raven-showcase', type: go ? 'start' : 'stop' }, origin);
   }, [go, ready, origin]);
 
-  // desktop-width page in wide cards, phone-width page in narrow cards: the site keeps its own responsive layout
-  const vw = box.w >= 640 ? 1280 : 390;
+  // always the desktop layout: the site is rendered 1280px wide and scaled down to fit the card
+  const vw = 1280;
   const scale = box.w ? box.w / vw : 1;
 
   return (
@@ -72,7 +84,7 @@ function FeedCard({ item, index, reduced, onOpen }: { item: Item; index: number;
       <article>
         <div
           ref={cardRef}
-          className="relative aspect-[4/5] w-full overflow-hidden rounded-[28px] bg-[#111] shadow-[0_30px_80px_-30px_rgba(0,0,0,.9),0_0_0_1px_rgba(255,255,255,.08)] sm:aspect-[16/10] sm:rounded-[36px]"
+          className="relative aspect-[4/3] w-full overflow-hidden rounded-[28px] bg-[#111] shadow-[0_30px_80px_-30px_rgba(0,0,0,.9),0_0_0_1px_rgba(255,255,255,.08)] sm:aspect-[16/10] sm:rounded-[36px]"
         >
           <div className="absolute inset-0 flex items-center justify-center text-[11px] uppercase tracking-[0.25em] text-[#D7E2EA]/35">
             Loading live site
@@ -82,7 +94,6 @@ function FeedCard({ item, index, reduced, onOpen }: { item: Item; index: number;
               ref={frameRef}
               src={item.url}
               title={`${item.title} live preview`}
-              loading="lazy"
               tabIndex={-1}
               aria-hidden="true"
               sandbox="allow-scripts allow-same-origin allow-forms"
@@ -101,9 +112,6 @@ function FeedCard({ item, index, reduced, onOpen }: { item: Item; index: number;
             onClick={(e) => onOpen(e.currentTarget.parentElement as HTMLElement, item)}
             className="absolute inset-0 z-10 cursor-pointer"
           />
-          <span className="pointer-events-none absolute right-4 top-4 z-20 rounded-full border border-white/25 bg-black/30 px-3 py-1.5 text-[10px] font-medium uppercase tracking-widest text-white backdrop-blur-md">
-            View live ↗
-          </span>
         </div>
         <div className="mt-5 flex items-baseline justify-between gap-4 px-2">
           <h3 className="min-w-0 truncate font-medium uppercase leading-tight text-[#D7E2EA]" style={{ fontSize: 'clamp(1.1rem, 2.2vw, 1.75rem)' }}>

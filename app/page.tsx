@@ -23,8 +23,8 @@ export default async function Home() {
   return (
     <main style={{ background: '#0C0C0C', overflowX: 'clip' }}>
       <HeroSection portraitUrl={settings.data?.hero_image_url} />
-      <ProjectFeed projects={projects.data || []} />
       <ProjectsSection projects={projects.data || []} />
+      <ProjectFeed projects={projects.data || []} />
       <AboutSection />
       <ServicesSection />
       <ContactSection links={links.data || []} />
