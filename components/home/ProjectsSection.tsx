@@ -12,7 +12,7 @@ import {
 } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Project } from '@/lib/types';
+import { Project, projectScreenshots } from '@/lib/types';
 import FadeIn from './FadeIn';
 
 /* ------------------------------------------------------------------ */
@@ -20,19 +20,11 @@ import FadeIn from './FadeIn';
 /* is hard-coded, add or replace projects in /admin.                    */
 /* ------------------------------------------------------------------ */
 
-type Panel = { id: string; title: string; url: string; poster: string | null; tag: string; showcase: boolean };
+type Panel = { id: string; title: string; poster: string };
 
+/** Every screenshot (cover + gallery) of every project becomes a panel: this carousel is for app screens. */
 const toPanels = (projects: Project[]): Panel[] =>
-  projects
-    .filter((p) => /^https?:\/\//i.test(p.live_url || ''))
-    .map((p) => ({
-      id: p.id,
-      title: p.title,
-      url: p.live_url,
-      poster: p.screenshot_url,
-      tag: (p.tech || []).filter((t) => t !== 'showcase').join(' · '),
-      showcase: (p.tech || []).includes('showcase'),
-    }));
+  projects.flatMap((p) => projectScreenshots(p).map((url, i) => ({ id: `${p.id}-${i}`, title: p.title, poster: url })));
 
 /* ------------------------------------------------------------------ */
 /* cylinder geometry                                                    */
@@ -41,8 +33,6 @@ const toPanels = (projects: Project[]): Panel[] =>
 const ANGLE = 0.5; // radians between neighbouring panels
 const MAX_ANGLE = 1.35; // panels past this fade out behind the curve
 const SPRING = { type: 'spring', stiffness: 300, damping: 30, mass: 0.8 } as const;
-const IFRAME_W = 1000;
-const IFRAME_H = 1333; // 3:4, the panel's shape
 
 const wrap = (v: number, n: number) => ((((v + n / 2) % n) + n) % n) - n / 2;
 const mod = (v: number, n: number) => ((v % n) + n) % n;
@@ -68,10 +58,10 @@ function geometry(pos: number, i: number, n: number, step: number, bend: boolean
 /* ------------------------------------------------------------------ */
 
 function SlidePanel({
-  panel, index, count, pos, step, width, bend, live, active, run, onOpen, onSelect, label,
+  panel, index, count, pos, step, width, bend, active, onSelect, label,
 }: {
   panel: Panel; index: number; count: number; pos: MotionValue<number>; step: number; width: number;
-  bend: boolean; live: boolean; active: boolean; run: boolean; onOpen: (el: HTMLElement) => void; onSelect: () => void; label: string;
+  bend: boolean; active: boolean; onSelect: () => void; label: string;
 }) {
   const g = useTransform(pos, (p) => geometry(p, index, count, step, bend));
   const x = useTransform(g, (v) => v.x);
@@ -81,33 +71,6 @@ function SlidePanel({
   const opacity = useTransform(g, (v) => v.opacity);
   const zIndex = useTransform(g, (v) => v.zIndex);
   const height = (width * 4) / 3;
-
-  /* showcase mode: the site scrolls itself when asked. Only a postMessage, no cross-origin access */
-  const frameRef = useRef<HTMLIFrameElement>(null);
-  const origin = useMemo(() => { try { return new URL(panel.url).origin; } catch { return ''; } }, [panel.url]);
-  const [readyTick, setReadyTick] = useState(0);
-  const [interrupted, setInterrupted] = useState(false);
-  useEffect(() => {
-    if (!panel.showcase || !origin) return;
-    const on = (e: MessageEvent) => {
-      if (e.origin !== origin || e.source !== frameRef.current?.contentWindow) return;
-      const d = e.data;
-      if (!d || d.ns !== 'raven-showcase') return;
-      if (d.type === 'ready') setReadyTick((t) => t + 1);
-      if (d.type === 'interrupted') setInterrupted(true);
-    };
-    window.addEventListener('message', on);
-    // a server-rendered frame can finish loading before this listener exists, so ask it to say hello again
-    frameRef.current?.contentWindow?.postMessage({ ns: 'raven-showcase', type: 'ping' }, origin);
-    return () => window.removeEventListener('message', on);
-  }, [panel.showcase, origin, live]);
-  useEffect(() => { if (!active) setInterrupted(false); }, [active]);
-  useEffect(() => { if (!live) setReadyTick(0); }, [live]);
-  const go = panel.showcase && readyTick > 0 && active && run && !interrupted;
-  useEffect(() => {
-    if (!panel.showcase || !origin || readyTick === 0) return;
-    frameRef.current?.contentWindow?.postMessage({ ns: 'raven-showcase', type: go ? 'start' : 'stop' }, origin);
-  }, [go, readyTick, panel.showcase, origin]);
 
   return (
     <motion.div
@@ -119,178 +82,16 @@ function SlidePanel({
         x, z, rotateY, scaleY, opacity, zIndex, willChange: 'transform, opacity',
       }}
     >
-      {live && (
-        <iframe
-          ref={frameRef}
-          onLoad={() => { if (panel.showcase && origin) frameRef.current?.contentWindow?.postMessage({ ns: 'raven-showcase', type: 'ping' }, origin); }}
-          src={panel.url}
-          title={`${panel.title} preview`}
-          tabIndex={active ? 0 : -1}
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
-          className={`absolute left-0 top-0 border-0 bg-white ${active ? 'pointer-events-auto' : 'pointer-events-none'}`}
-          style={{ width: IFRAME_W, height: IFRAME_H, transform: `scale(${width / IFRAME_W})`, transformOrigin: '0 0', touchAction: 'auto' }}
-        />
-      )}
-      <div className="absolute inset-x-0 bottom-0 flex cursor-grab items-end justify-between gap-3 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-3 pt-8 text-[#D7E2EA]">
-        <div className="min-w-0">
-          <p className="text-[10px] font-light uppercase tracking-[0.2em] opacity-70">{label}</p>
-          <p className="truncate font-medium uppercase leading-tight" style={{ fontSize: 'clamp(0.85rem, 1.4vw, 1.2rem)' }}>{panel.title}</p>
-        </div>
-        <button
-          type="button"
-          aria-label={`Open ${panel.title} full screen`}
-          onClick={(e) => { e.stopPropagation(); onOpen(e.currentTarget.closest('[data-panel]') as HTMLElement); }}
-          className="shrink-0 rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-[10px] font-medium uppercase tracking-widest text-white backdrop-blur-md"
-        >
-          Open ↗
-        </button>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={panel.poster} alt={`${panel.title} screen`} draggable={false} loading="lazy" decoding="async"
+        className="absolute inset-0 h-full w-full select-none object-cover" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-3 pt-10 text-[#D7E2EA]">
+        <p className="text-[10px] font-light uppercase tracking-[0.2em] opacity-70">{label}</p>
+        <p className="truncate font-medium uppercase leading-tight" style={{ fontSize: 'clamp(0.85rem, 1.4vw, 1.2rem)' }}>{panel.title}</p>
       </div>
     </motion.div>
   );
 }
-
-/* ------------------------------------------------------------------ */
-/* liquid-glass blast + full-screen project                             */
-/* ------------------------------------------------------------------ */
-
-type Open = { panel: Panel; cx: number; cy: number; maxR: number };
-
-function Blast({ open, reduced, onDone }: { open: Open; reduced: boolean; onDone: () => void }) {
-  const { panel, cx, cy, maxR } = open;
-  const r = useMotionValue(reduced ? maxR : 0);
-  const fade = useMotionValue(reduced ? 0 : 1);
-  const [settled, setSettled] = useState(false);
-  const [closing, setClosing] = useState(false);
-  const closingRef = useRef(false);
-  const ctl = useRef<AnimationPlaybackControls | null>(null);
-  const dispRef = useRef<SVGFEDisplacementMapElement>(null);
-  const turbRef = useRef<SVGFETurbulenceElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
-
-  const clip = useMotionTemplate`circle(${r}px at ${cx}px ${cy}px)`;
-  const ringScale = useTransform(r, (v) => (v * 1.035 + 4) / maxR);
-  const ringScaleCyan = useTransform(ringScale, (v) => v * 1.012);
-  const ringScaleMagenta = useTransform(ringScale, (v) => v * 0.988);
-  const ringOpacity = useTransform(r, [0, 24, maxR * 0.96, maxR * 1.02], [0, 1, 1, 0]);
-
-  // fluid wobble: strongest mid-flight, gone at both ends
-  useEffect(
-    () =>
-      r.on('change', (v) => {
-        const p = Math.min(1, Math.max(0, v / maxR));
-        const amp = reduced ? 0 : 55 * Math.sin(Math.PI * p);
-        const t = performance.now() / 1000;
-        dispRef.current?.setAttribute('scale', amp.toFixed(1));
-        turbRef.current?.setAttribute('baseFrequency', `${(0.006 + 0.002 * Math.sin(t * 3)).toFixed(4)} ${(0.011 + 0.003 * Math.cos(t * 2.4)).toFixed(4)}`);
-      }),
-    [r, maxR, reduced]
-  );
-
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    if (reduced) {
-      ctl.current = animate(fade, 1, { duration: 0.25, onComplete: () => setSettled(true) });
-      fade.set(0);
-    } else {
-      ctl.current = animate(r, maxR, { duration: 1.0, ease: [0.7, 0, 0.2, 1], onComplete: () => setSettled(true) });
-    }
-    return () => { document.body.style.overflow = prev; ctl.current?.stop(); };
-  }, [r, fade, maxR, reduced]);
-
-  const close = useCallback(() => {
-    if (closingRef.current) return;
-    closingRef.current = true;
-    setClosing(true);
-    setSettled(false);
-    ctl.current?.stop();
-    ctl.current = reduced
-      ? animate(fade, 0, { duration: 0.2, onComplete: onDone })
-      : animate(r, 0, { duration: 0.85, ease: [0.5, 0, 0.3, 1], onComplete: onDone });
-  }, [r, fade, reduced, onDone]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [close]);
-
-  useEffect(() => { if (settled) closeRef.current?.focus(); }, [settled]);
-
-  const ringBase = {
-    left: cx - maxR, top: cy - maxR, width: maxR * 2, height: maxR * 2,
-    scale: ringScale, opacity: ringOpacity, borderRadius: '50%',
-  } as const;
-  const mask = 'radial-gradient(circle closest-side, transparent 87%, #000 90%, #000 99%, transparent 100%)';
-
-  return createPortal(
-    <div className="fixed inset-0 z-[200]" role="dialog" aria-modal="true" aria-label={panel.title}>
-      <svg width="0" height="0" className="absolute" aria-hidden="true">
-        <defs>
-          <filter id="rv-liquid" x="-20%" y="-20%" width="140%" height="140%">
-            <feTurbulence ref={turbRef} type="fractalNoise" baseFrequency="0.006 0.011" numOctaves="2" seed="7" result="noise" />
-            <feDisplacementMap ref={dispRef} in="SourceGraphic" in2="noise" scale="0" xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-        </defs>
-      </svg>
-
-      {/* the project, revealed through a rippling circle. The filter is only on while it moves */}
-      <div className="absolute inset-0" style={{ filter: settled ? 'none' : 'url(#rv-liquid)' }}>
-        <motion.div
-          className="absolute inset-0 bg-[#0C0C0C]"
-          style={reduced ? { opacity: fade } : { clipPath: clip, WebkitClipPath: clip }}
-        >
-          <iframe
-            src={panel.url}
-            title={panel.title}
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
-            allow="fullscreen; clipboard-write"
-            className="absolute inset-0 h-full w-full border-0 bg-white"
-          />
-        </motion.div>
-      </div>
-
-      {/* glass rim: frosted, bright-edged and fringed like bent light */}
-      {!reduced && (
-        <>
-          <motion.div aria-hidden className="pointer-events-none absolute" style={{
-            ...ringBase, mixBlendMode: 'screen', border: '2px solid rgba(0,255,240,.45)', scale: ringScaleCyan,
-          }} />
-          <motion.div aria-hidden className="pointer-events-none absolute" style={{
-            ...ringBase, mixBlendMode: 'screen', border: '2px solid rgba(255,0,170,.4)', scale: ringScaleMagenta,
-          }} />
-          <motion.div aria-hidden className="pointer-events-none absolute" style={{
-            ...ringBase,
-            backdropFilter: 'blur(9px) saturate(190%) brightness(1.18)',
-            WebkitBackdropFilter: 'blur(9px) saturate(190%) brightness(1.18)',
-            background: 'radial-gradient(circle closest-side, rgba(255,255,255,0) 84%, rgba(255,255,255,.34) 93%, rgba(255,255,255,.08) 100%)',
-            boxShadow: 'inset 0 0 26px rgba(255,255,255,.35)',
-            WebkitMaskImage: mask, maskImage: mask,
-          }} />
-        </>
-      )}
-
-      {/* controls */}
-      <div className={`absolute right-4 top-4 flex items-center gap-2 transition-opacity duration-300 ${settled ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
-        style={{ top: 'max(1rem, env(safe-area-inset-top))' }}>
-        <a href={panel.url} target="_blank" rel="noopener noreferrer"
-          className="rounded-full border border-white/20 bg-black/55 px-4 py-2 text-[11px] font-medium uppercase tracking-widest text-white backdrop-blur-md">
-          Open site ↗
-        </a>
-        <button ref={closeRef} onClick={close} aria-label="Close project"
-          className="rounded-full border border-white/25 bg-black/65 px-5 py-2 text-[11px] font-medium uppercase tracking-widest text-white backdrop-blur-md">
-          Close ✕
-        </button>
-      </div>
-      {closing && <span className="sr-only">Closing</span>}
-    </div>,
-    document.body
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* the slider                                                           */
-/* ------------------------------------------------------------------ */
 
 export default function ProjectsSection({ projects }: { projects: Project[] }) {
   const reduced = !!useReducedMotion();
@@ -319,30 +120,6 @@ export default function ProjectsSection({ projects }: { projects: Project[] }) {
   const pos = useMotionValue(0);
   const ctl = useRef<AnimationPlaybackControls | null>(null);
   const [near, setNear] = useState(0);
-  // few live sites at once keeps phones from running out of memory; a site stays loaded until it is two away
-  const [liveSet, setLiveSet] = useState<Set<number>>(() => new Set([0]));
-  useEffect(() => {
-    if (!n) return;
-    setLiveSet((prev) => {
-      const next = new Set<number>();
-      for (let i = 0; i < n; i++) {
-        const dd = Math.abs(wrap(i - near, n));
-        if (dd <= 1 || (prev.has(i) && dd <= 2)) next.add(i);
-      }
-      return next;
-    });
-  }, [near, n]);
-  const [onScreen, setOnScreen] = useState(false);
-  const [tabVisible, setTabVisible] = useState(true);
-  useEffect(() => {
-    const el = viewRef.current;
-    if (!el) return;
-    const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting && e.intersectionRatio > 0.25), { threshold: [0, 0.25, 0.5] });
-    io.observe(el);
-    const vis = () => setTabVisible(document.visibilityState === 'visible');
-    document.addEventListener('visibilitychange', vis);
-    return () => { io.disconnect(); document.removeEventListener('visibilitychange', vis); };
-  }, [n]);
   useEffect(() => pos.on('change', (v) => setNear((c) => (c === mod(Math.round(v), n || 1) ? c : mod(Math.round(v), n || 1)))), [pos, n]);
 
   const snapTo = useCallback((target: number, velocity = 0) => {
@@ -398,43 +175,29 @@ export default function ProjectsSection({ projects }: { projects: Project[] }) {
     return () => { el.removeEventListener('wheel', onWheel); window.clearTimeout(timer); };
   }, [pos, step, snapTo]);
 
-  /* open / close */
-  const [open, setOpen] = useState<Open | null>(null);
-  const openAt = (i: number, el: HTMLElement) => {
-    if (suppress.current || open) return;
-    const rect = el.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
-    const maxR = Math.hypot(Math.max(cx, window.innerWidth - cx), Math.max(cy, window.innerHeight - cy));
-    setOpen({ panel: items[i], cx, cy, maxR });
-  };
-
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowRight') { e.preventDefault(); snapTo(Math.round(pos.get()) + 1); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); snapTo(Math.round(pos.get()) - 1); }
-    if (e.key === 'Enter' && !open) {
-      const el = viewRef.current?.querySelector<HTMLElement>(`[data-index="${near}"] [data-panel]`);
-      if (el) openAt(near, el);
-    }
   };
 
   const current = n ? (near % base.length) + 1 : 0;
   const pad = (v: number) => String(v).padStart(2, '0');
 
+  if (n === 0) return null;
+
   return (
-    <section id="projects" className="relative z-10 -mt-10 rounded-t-[40px] bg-[#0C0C0C] py-20 sm:-mt-12 sm:rounded-t-[50px] sm:py-24 md:-mt-14 md:rounded-t-[60px] md:py-32">
+    <section id="apps" className="relative z-10 -mt-10 rounded-t-[40px] bg-[#0C0C0C] py-20 sm:-mt-12 sm:rounded-t-[50px] sm:py-24 md:-mt-14 md:rounded-t-[60px] md:py-32">
       <FadeIn y={40}>
         <h2 className="hero-heading mb-10 text-center font-black uppercase leading-none tracking-tight sm:mb-14 md:mb-16"
           style={{ fontSize: 'clamp(3rem, 12vw, 160px)' }}>
-          Project
+          Apps
         </h2>
       </FadeIn>
 
-      {n === 0 ? (
-        <p className="text-center font-light text-[#D7E2EA]/60">No projects published yet.</p>
-      ) : (
+      {n === 0 ? null : (
         <>
           <div className="mx-auto mb-4 flex max-w-6xl items-center justify-between border-t border-[#D7E2EA]/25 px-5 pt-3 text-[11px] font-light uppercase tracking-[0.2em] text-[#D7E2EA]/70 sm:px-8 md:px-10">
-            <span>Selected work · live sites</span>
+            <span>Selected work · app screens</span>
             <span>{pad(current)} / {pad(base.length)}</span>
           </div>
 
@@ -443,7 +206,7 @@ export default function ProjectsSection({ projects }: { projects: Project[] }) {
             tabIndex={0}
             role="region"
             aria-roledescription="carousel"
-            aria-label="Projects. Use the arrow keys, then Enter to open."
+            aria-label="App screens. Use the left and right arrow keys."
             onKeyDown={onKeyDown}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -453,23 +216,21 @@ export default function ProjectsSection({ projects }: { projects: Project[] }) {
             style={{ height: Math.round(height * 1.2), perspective: 1100 }}
           >
             {items.map((p, i) => {
-              const dist = Math.abs(wrap(i - near, n));
               return (
                 <div key={p.key} data-index={i} className="contents">
                   <SlidePanel panel={p} index={i} count={n} pos={pos} step={step} width={width} bend={!reduced}
-                    live={liveSet.has(i)} active={i === near} run={onScreen && tabVisible && !open} onSelect={() => snapTo(Math.round(pos.get()) + wrap(i - Math.round(pos.get()), n))} onOpen={(el) => openAt(i, el)} label={`${pad((i % base.length) + 1)}`} />
+                    active={i === near} onSelect={() => snapTo(Math.round(pos.get()) + wrap(i - Math.round(pos.get()), n))} label={`${pad((i % base.length) + 1)}`} />
                 </div>
               );
             })}
           </div>
 
           <p className="mt-6 px-5 text-center text-[11px] font-light uppercase tracking-[0.2em] text-[#D7E2EA]/50">
-            Drag or scroll · scroll the site inside the card · swipe the edges to browse
+            Drag or scroll sideways · tap a side screen to bring it forward
           </p>
         </>
       )}
 
-      {open && <Blast open={open} reduced={reduced} onDone={() => setOpen(null)} />}
     </section>
   );
 }

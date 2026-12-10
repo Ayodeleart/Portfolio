@@ -24,7 +24,6 @@ export default function AdminPage() {
   const [liveUrl, setLiveUrl] = useState('');
   const [notes, setNotes] = useState('');
   const [tech, setTech] = useState('');
-  const [showcase, setShowcase] = useState(false);
   const [description, setDescription] = useState('');
   const [uploadedUrls, setUploadedUrls] = useState<string[]>([]);
   const [generating, setGenerating] = useState(false);
@@ -202,7 +201,6 @@ export default function AdminPage() {
     setLiveUrl('');
     setNotes('');
     setTech('');
-    setShowcase(false);
     setDescription('');
     setUploadedUrls([]);
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -214,7 +212,6 @@ export default function AdminPage() {
     setEditingId(p.id);
     setTitle(p.title);
     setLiveUrl(p.live_url || '');
-    setShowcase((p.tech || []).includes('showcase'));
     setTech((p.tech || []).filter((t) => t !== 'showcase').join(', '));
     setDescription(p.description || '');
     setUploadedUrls(projectScreenshots(p));
@@ -233,7 +230,7 @@ export default function AdminPage() {
         title,
         description,
         live_url: liveUrl,
-        tech: [...tech.split(',').map((t) => t.trim()).filter((t) => t && t !== 'showcase'), ...(showcase ? ['showcase'] : [])],
+        tech: tech.split(',').map((t) => t.trim()).filter((t) => t && t !== 'showcase'),
       };
       // Create takes the whole gallery; update takes the cover separately.
       const res = await fetch(editingId ? `/api/admin/projects/${editingId}` : '/api/admin/projects', {
@@ -360,7 +357,7 @@ export default function AdminPage() {
             className="w-full bg-white/5 border border-white/20 rounded-lg px-4 py-3"
           />
           <input
-            placeholder="Live website URL (opens inside the project slider)"
+            placeholder="Live website URL (shown live in the project feed)"
             value={liveUrl}
             onChange={(e) => setLiveUrl(e.target.value)}
             className="w-full bg-white/5 border border-white/20 rounded-lg px-4 py-3"
@@ -371,13 +368,6 @@ export default function AdminPage() {
             onChange={(e) => setTech(e.target.value)}
             className="w-full bg-white/5 border border-white/20 rounded-lg px-4 py-3"
           />
-          <label className="flex items-start gap-3 rounded-lg border border-white/20 bg-white/5 px-4 py-3 text-sm text-white/80">
-            <input type="checkbox" checked={showcase} onChange={(e) => setShowcase(e.target.checked)} className="mt-1" />
-            <span>
-              Auto-scroll showcase. The live site scrolls itself in its card. Needs the one-line
-              script from <code>/raven-showcase.js</code> on that site.
-            </span>
-          </label>
 
           <div>
             <label className="block text-sm text-white/50 mb-2">
