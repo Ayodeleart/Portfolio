@@ -22,11 +22,11 @@ const toItems = (projects: Project[]): Item[] =>
       category: (p.tech || []).filter((t) => t !== 'showcase').join(' · ') || 'Website',
     }));
 
-function FeedCard({ item, mounted, reduced, onOpen, register }: { item: Item; mounted: boolean; reduced: boolean; onOpen: (el: HTMLElement, item: Item) => void; register: (id: string, el: HTMLElement | null) => void }) {
+function FeedCard({ item, mounted, running, reduced, onOpen, register }: { item: Item; mounted: boolean; running: boolean; reduced: boolean; onOpen: (el: HTMLElement, item: Item) => void; register: (id: string, el: HTMLElement | null) => void }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [alive, setAlive] = useState(false); // the frame exists in the page
-  const [visible, setVisible] = useState(false); // actually on screen: let it scroll
+  const [shown, setShown] = useState(false); // any part of the card on screen
   const [loaded, setLoaded] = useState(false);
   const [ready, setReady] = useState(0);
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -35,7 +35,7 @@ function FeedCard({ item, mounted, reduced, onOpen, register }: { item: Item; mo
   useEffect(() => {
     const el = cardRef.current;
     if (!el) return;
-    const vis = new IntersectionObserver(([e]) => setVisible(e.isIntersecting && e.intersectionRatio >= 0.35), { threshold: [0, 0.35, 0.6] });
+    const vis = new IntersectionObserver(([e]) => setShown(e.isIntersecting), { threshold: 0 });
     const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
     vis.observe(el); ro.observe(el); register(item.id, el);
     setBox({ w: el.clientWidth, h: el.clientHeight });
@@ -69,7 +69,7 @@ function FeedCard({ item, mounted, reduced, onOpen, register }: { item: Item; mo
     return () => window.removeEventListener('message', on);
   }, [alive, origin]);
 
-  const go = ready > 0 && visible && !reduced && mounted && alive;
+  const go = ready > 0 && running && !reduced && mounted && alive && shown; // only the one running card scrolls
   useEffect(() => {
     if (!ready || !origin) return;
     frameRef.current?.contentWindow?.postMessage({ ns: 'raven-showcase', type: go ? 'start' : 'stop', speed: 230 }, origin);
@@ -84,7 +84,8 @@ function FeedCard({ item, mounted, reduced, onOpen, register }: { item: Item; mo
       <article>
         <div
           ref={cardRef}
-          className="relative aspect-[4/3] w-full overflow-hidden rounded-[28px] bg-[#111] shadow-[0_30px_80px_-30px_rgba(0,0,0,.9),0_0_0_1px_rgba(255,255,255,.08)] sm:aspect-[16/10] sm:rounded-[36px]"
+          style={{ contain: 'layout paint' }}
+          className="relative aspect-[4/3] w-full overflow-hidden rounded-[28px] bg-[#111] shadow-[0_18px_36px_-22px_rgba(0,0,0,.9),0_0_0_1px_rgba(255,255,255,.08)] sm:aspect-[16/10] sm:rounded-[36px]"
         >
           <div className="absolute inset-0 flex items-center justify-center text-[11px] uppercase tracking-[0.25em] text-[#D7E2EA]/35">
             Loading live site
@@ -102,7 +103,7 @@ function FeedCard({ item, mounted, reduced, onOpen, register }: { item: Item; mo
                 if (origin) frameRef.current?.contentWindow?.postMessage({ ns: 'raven-showcase', type: 'ping' }, origin);
               }}
               className="pointer-events-none absolute left-0 top-0 border-0 bg-white transition-opacity duration-500"
-              style={{ width: vw, height: box.h / scale, transform: `scale(${scale})`, transformOrigin: '0 0', opacity: loaded ? 1 : 0 }}
+              style={{ width: vw, height: box.h / scale, transform: `scale(${scale})`, transformOrigin: '0 0', opacity: loaded ? 1 : 0, display: shown ? 'block' : 'none' }}
             />
           )}
           {/* a plain button over the frame: taps open the project, touch scrolling stays with the page */}
@@ -129,41 +130,74 @@ export default function ProjectFeed({ projects }: { projects: Project[] }) {
   const items = toItems(projects);
   const [open, setOpen] = useState<Open | null>(null);
 
-  /* Only the few cards nearest the middle of the screen keep a live site loaded. Full desktop pages are
-     heavy, and phones crash when many load at once. */
+  /* Mobile-safe loading.
+     - At most MAX_LIVE sites are loaded at once (the cards nearest the middle of the screen).
+     - Exactly ONE of them runs its auto-scroll, and none run while the page itself is being scrolled.
+     - The live set is re-ranked at most ~3 times a second during a scroll, so fast scrolling past many cards
+       does not create and destroy frames; it settles on the nearest ones. */
   const els = useRef(new Map<string, HTMLElement>());
   const [live, setLive] = useState<Set<string>>(new Set());
+  const [runId, setRunId] = useState<string | null>(null);
   const ioRef = useRef<IntersectionObserver | null>(null);
   const nearIds = useRef(new Set<string>());
-  const MAX_LIVE = 2;
-  const recompute = useRef(() => {});
-  recompute.current = () => {
-    const mid = window.innerHeight / 2;
+  const scrolling = useRef(false);
+  const lastY = useRef(0);
+
+  const recompute = useRef((_allowRun: boolean) => {});
+  recompute.current = (allowRun: boolean) => {
+    const vh = window.innerHeight;
+    const MAX_LIVE = window.innerWidth < 900 ? 2 : 3;
     const ranked = Array.from(nearIds.current)
       .map((id) => {
         const el = els.current.get(id);
         if (!el) return null;
         const r = el.getBoundingClientRect();
-        return { id, d: Math.abs(r.top + r.height / 2 - mid) };
+        const seen = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0)) / Math.max(1, r.height);
+        return { id, d: Math.abs(r.top + r.height / 2 - vh / 2), seen };
       })
-      .filter((x): x is { id: string; d: number } => !!x)
-      .sort((a, b) => a.d - b.d)
-      .slice(0, MAX_LIVE)
-      .map((x) => x.id);
-    setLive((prev) => (prev.size === ranked.length && ranked.every((id) => prev.has(id)) ? prev : new Set(ranked)));
+      .filter((x): x is { id: string; d: number; seen: number } => !!x)
+      .sort((a, b) => a.d - b.d);
+    const ids = ranked.slice(0, MAX_LIVE).map((x) => x.id);
+    setLive((prev) => (prev.size === ids.length && ids.every((id) => prev.has(id)) ? prev : new Set(ids)));
+    const top = ranked[0];
+    setRunId(allowRun && top && top.seen >= 0.4 ? top.id : null);
   };
+
   useEffect(() => {
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) {
         const id = (e.target as HTMLElement).dataset.feedId!;
         if (e.isIntersecting) nearIds.current.add(id); else nearIds.current.delete(id);
       }
-      recompute.current();
+      if (!scrolling.current) recompute.current(true);
     }, { rootMargin: '90% 0px' });
     ioRef.current = io;
     els.current.forEach((el) => io.observe(el));
-    return () => { io.disconnect(); ioRef.current = null; };
+
+    let settle = 0, tick = 0;
+    const onScroll = () => {
+      if (!scrolling.current) { scrolling.current = true; setRunId(null); } // pause the preview while the page scrolls
+      if (!tick) tick = window.setTimeout(() => {
+        tick = 0;
+        // a fling (more than ~1 screen per tick) changes nothing; frames are only swapped once the scroll slows or stops
+        const y = window.scrollY, fast = Math.abs(y - lastY.current) > window.innerHeight * 0.9;
+        lastY.current = y;
+        if (!fast) recompute.current(false);
+      }, 350);
+      window.clearTimeout(settle);
+      settle = window.setTimeout(() => { scrolling.current = false; recompute.current(true); }, 180);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    const vis = () => { if (document.hidden) setRunId(null); else recompute.current(true); };
+    document.addEventListener('visibilitychange', vis);
+    return () => {
+      io.disconnect(); ioRef.current = null;
+      window.removeEventListener('scroll', onScroll);
+      document.removeEventListener('visibilitychange', vis);
+      window.clearTimeout(settle); window.clearTimeout(tick);
+    };
   }, []);
+
   const register = useCallback((id: string, el: HTMLElement | null) => {
     const prev = els.current.get(id);
     if (prev && prev !== el) ioRef.current?.unobserve(prev);
@@ -193,7 +227,7 @@ export default function ProjectFeed({ projects }: { projects: Project[] }) {
       ) : (
         <div className="mx-auto flex max-w-5xl flex-col gap-14 px-5 sm:gap-20 sm:px-8 md:px-10">
           {items.map((item) => (
-            <FeedCard key={item.id} item={item} mounted={live.has(item.id)} reduced={reduced} onOpen={openAt} register={register} />
+            <FeedCard key={item.id} item={item} mounted={!open && live.has(item.id)} running={!open && runId === item.id} reduced={reduced} onOpen={openAt} register={register} />
           ))}
         </div>
       )}

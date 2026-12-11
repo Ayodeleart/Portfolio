@@ -79,7 +79,7 @@ function SlidePanel({
       className="absolute left-1/2 top-1/2 overflow-hidden rounded-[14px] bg-[#111] shadow-[0_24px_60px_-18px_rgba(0,0,0,.9),0_0_0_1px_rgba(255,255,255,.08)]"
       style={{
         width, height, marginLeft: -width / 2, marginTop: -height / 2,
-        x, z, rotateY, scaleY, opacity, zIndex, willChange: 'transform, opacity',
+        x, z, rotateY, scaleY, opacity, zIndex,
       }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}

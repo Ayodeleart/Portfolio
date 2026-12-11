@@ -1,3 +1,5 @@
+import FlightGif from './FlightGif';
+
 const LABELS: Record<string, string> = { x: 'X', instagram: 'Instagram', whatsapp: 'WhatsApp', facebook: 'Facebook' };
 
 export default function ContactSection({ links }: { links: { platform: string; url: string }[] }) {
@@ -15,9 +17,7 @@ export default function ContactSection({ links }: { links: { platform: string; u
         ))}
       </div>
       {/* screen blending drops the GIF's black background into the dark footer */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/raven-flight.gif" alt="" width={433} height={300} loading="lazy"
-        className="pointer-events-none mt-6 h-auto w-full max-w-[640px] mix-blend-screen" />
+      <FlightGif />
       <p aria-hidden="true" className="raven-word hero-heading -mt-6 w-full select-none text-center leading-none"
         style={{ fontSize: '44vw' }}>
         Raven

@@ -40,7 +40,28 @@ export default function AdminPage() {
   // through our API route. Routing large files through a Vercel serverless
   // function hits its ~4.5MB body limit and fails with a generic "Load
   // failed" - this was the actual bug behind the hero upload not working.
-  const uploadToStorage = async (file: File, prefix: string): Promise<string> => {
+  // Phones crash decoding huge originals, so images are scaled down before they are stored.
+  const shrinkImage = async (file: File, max: number): Promise<File> => {
+    if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) return file;
+    try {
+      const bmp = await createImageBitmap(file);
+      const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+      if (k === 1 && file.size < 700_000) { bmp.close(); return file; }
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+      bmp.close();
+      const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg'; // PNG keeps cut-out transparency
+      const blob: Blob | null = await new Promise((r) => c.toBlob(r, type, 0.85));
+      if (!blob || blob.size >= file.size) return file;
+      return new File([blob], file.name.replace(/\.[^.]+$/, type === 'image/png' ? '.png' : '.jpg'), { type });
+    } catch {
+      return file;
+    }
+  };
+
+  const uploadToStorage = async (original: File, prefix: string): Promise<string> => {
+    const file = await shrinkImage(original, prefix === 'hero' ? 1200 : 1600);
     const supabase = supabasePublic();
     const ext = file.name.split('.').pop();
     const path = `${prefix}/${crypto.randomUUID()}.${ext}`;
@@ -106,7 +127,7 @@ export default function AdminPage() {
     setBanner(null);
     try {
       const urls: string[] = [];
-      for (const file of Array.from(files).slice(0, room)) urls.push(await uploadToStorage(file, 'portfolio'));
+      for (const file of Array.from(files).slice(0, room)) urls.push(await uploadToStorage(file, 'hero'));
       setHeroFrames((prev) => [...prev, ...urls]);
     } catch (err: any) {
       showError(`[upload step] ${err instanceof Error ? err.message : String(err)}`);
@@ -182,7 +203,8 @@ export default function AdminPage() {
     setUploading(true);
     setBanner(null);
     try {
-      const urls = await Promise.all(list.map((f) => uploadToStorage(f, 'portfolio')));
+      const urls: string[] = [];
+      for (const f of list) urls.push(await uploadToStorage(f, 'portfolio')); // one at a time: low memory
       setUploadedUrls((prev) => [...prev, ...urls]);
     } catch (err: any) {
       showError(`Upload failed: ${err.message}`);
