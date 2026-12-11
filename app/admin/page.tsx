@@ -4,7 +4,7 @@ import { parseFrames, serializeFrames } from '@/lib/frames';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { supabasePublic } from '@/lib/supabase';
-import { Project, projectScreenshots } from '@/lib/types';
+import { Project, projectScreenshots, projectVideo } from '@/lib/types';
 
 const PLATFORMS = ['x', 'instagram', 'whatsapp', 'facebook'] as const;
 
@@ -26,6 +26,8 @@ export default function AdminPage() {
   const [tech, setTech] = useState('');
   const [description, setDescription] = useState('');
   const [uploadedUrls, setUploadedUrls] = useState<string[]>([]);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoBusy, setVideoBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -225,6 +227,7 @@ export default function AdminPage() {
     setTech('');
     setDescription('');
     setUploadedUrls([]);
+    setVideoUrl(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -237,7 +240,17 @@ export default function AdminPage() {
     setTech((p.tech || []).filter((t) => t !== 'showcase').join(', '));
     setDescription(p.description || '');
     setUploadedUrls(projectScreenshots(p));
+    setVideoUrl(projectVideo(p));
     formRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleVideo = async (file?: File | null) => {
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) { showError('That video is over 50 MB. Record a shorter clip (about 15 to 20 seconds).'); return; }
+    setVideoBusy(true);
+    try { setVideoUrl(await uploadToStorage(file, 'preview')); }
+    catch (err) { showError(`[video upload] ${err instanceof Error ? err.message : String(err)}`); }
+    finally { setVideoBusy(false); }
   };
 
   const makeCover = (url: string) => {
@@ -260,8 +273,8 @@ export default function AdminPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
           editingId
-            ? { ...fields, screenshot_url: uploadedUrls[0] || null, images: uploadedUrls.slice(1) }
-            : { ...fields, images: uploadedUrls }
+            ? { ...fields, screenshot_url: uploadedUrls[0] || null, images: [...uploadedUrls.slice(1), ...(videoUrl ? [videoUrl] : [])] }
+            : { ...fields, images: [...uploadedUrls, ...(videoUrl ? [videoUrl] : [])] }
         ),
       });
       const data = await res.json();
@@ -433,6 +446,22 @@ export default function AdminPage() {
             )}
           </div>
 
+          <div>
+            <label className="block text-sm text-white/50 mb-2">
+              Preview video. A short screen recording of the live site scrolling top to bottom
+              (MP4, under 50 MB, about 15 to 20 seconds). It plays inside the project card; tapping
+              the card still opens the real site. The first screenshot above is used while it loads.
+            </label>
+            <input type="file" accept="video/mp4,video/webm,video/quicktime" onChange={(e) => handleVideo(e.target.files?.[0])} className="text-sm" />
+            {videoBusy && <p className="text-white/50 text-sm mt-2">Uploading video…</p>}
+            {videoUrl && (
+              <div className="mt-3 flex items-center gap-3">
+                <video src={videoUrl} muted playsInline controls preload="metadata" className="h-28 rounded-lg" />
+                <button type="button" onClick={() => setVideoUrl(null)} className="rounded-lg border border-white/30 px-3 py-2 text-sm">Remove video</button>
+              </div>
+            )}
+          </div>
+
           <textarea
             placeholder="Rough notes about the project (AI turns this into copy)"
             value={notes}
@@ -460,7 +489,7 @@ export default function AdminPage() {
 
           <button
             onClick={saveProject}
-            disabled={saving || !title || !liveUrl || uploading}
+            disabled={saving || !title || !liveUrl || uploading || videoBusy}
             className="w-full bg-white text-black py-3 rounded-lg font-medium disabled:opacity-40"
           >
             {saving ? 'Saving…' : editingId ? 'Update Project' : 'Save Project'}
