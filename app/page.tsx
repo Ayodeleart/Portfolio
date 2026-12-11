@@ -5,6 +5,7 @@ import ProjectFeed from '@/components/home/ProjectFeed';
 import ProjectsSection from '@/components/home/ProjectsSection';
 import ContactSection from '@/components/home/ContactSection';
 import { supabasePublic } from '@/lib/supabase';
+import { projectScreenshots } from '@/lib/types';
 
 export const revalidate = 0; // always fresh, so admin changes show immediately
 
@@ -20,9 +21,12 @@ export default async function Home() {
     supabase.from('portfolio_social_links').select('*'),
   ]);
 
+  // app screenshots for the hero: each project's cover first, then the rest of its gallery
+  const shots = Array.from(new Set((projects.data || []).flatMap((p) => projectScreenshots(p)))).slice(0, 12);
+
   return (
     <main style={{ background: '#0C0C0C', overflowX: 'clip' }}>
-      <HeroSection portraitUrl={settings.data?.hero_image_url} />
+      <HeroSection portraitUrl={settings.data?.hero_image_url} shots={shots} />
       <ProjectsSection projects={projects.data || []} />
       <ProjectFeed projects={projects.data || []} />
       <AboutSection />
