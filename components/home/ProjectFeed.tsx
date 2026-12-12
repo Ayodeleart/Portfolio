@@ -2,16 +2,16 @@
 
 import { useReducedMotion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
-import { Project, projectScreenshots, projectVideo } from '@/lib/types';
+import { Project, projectVideo } from '@/lib/types';
 import FadeIn from './FadeIn';
 import { Blast, type Open } from './Blast';
 
 /* A plain vertical feed. Native page scrolling only: no gesture handlers, no drag, no WebGL, no iframes.
-   Each card plays a short recording of the real site (muted, looping). The recording is only attached
+   Screenshots never appear here (they belong to the Apps carousel). Each card plays a short recording of the real site (muted, looping). The recording is only attached
    while the card is near the screen, plays only while it is visible, and is released when far away.
    Tapping a card opens the actual deployed site, interactive, in the full-screen liquid-glass view. */
 
-type Item = { id: string; title: string; url: string; category: string; video: string | null; poster: string | null };
+type Item = { id: string; title: string; url: string; category: string; video: string | null };
 
 const toItems = (projects: Project[]): Item[] =>
   projects
@@ -22,7 +22,6 @@ const toItems = (projects: Project[]): Item[] =>
       url: p.live_url,
       category: (p.tech || []).filter((t) => t !== 'showcase').join(' · ') || 'Website',
       video: projectVideo(p),
-      poster: projectScreenshots(p)[0] || null,
     }));
 
 function FeedCard({ item, reduced, paused, onOpen }: { item: Item; reduced: boolean; paused: boolean; onOpen: (el: HTMLElement, item: Item) => void }) {
@@ -81,11 +80,7 @@ function FeedCard({ item, reduced, paused, onOpen }: { item: Item; reduced: bool
           style={{ contain: 'layout paint' }}
           className="relative aspect-[4/3] w-full overflow-hidden rounded-[28px] bg-[#111] shadow-[0_18px_36px_-22px_rgba(0,0,0,.9),0_0_0_1px_rgba(255,255,255,.08)] sm:aspect-[16/10] sm:rounded-[36px]"
         >
-          {item.poster && near && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={item.poster} alt="" decoding="async" className="absolute inset-0 h-full w-full object-cover object-top" />
-          )}
-          {!item.poster && !item.video && (
+          {(!item.video || failed) && (
             <div className="absolute inset-0 flex items-center justify-center text-[11px] uppercase tracking-[0.25em] text-[#D7E2EA]/35">
               Preview coming soon
             </div>

@@ -450,7 +450,7 @@ export default function AdminPage() {
             <label className="block text-sm text-white/50 mb-2">
               Preview video. A short screen recording of the live site scrolling top to bottom
               (MP4, under 50 MB, about 15 to 20 seconds). It plays inside the project card; tapping
-              the card still opens the real site. The first screenshot above is used while it loads.
+              the card still opens the real site. 
             </label>
             <input type="file" accept="video/mp4,video/webm,video/quicktime" onChange={(e) => handleVideo(e.target.files?.[0])} className="text-sm" />
             {videoBusy && <p className="text-white/50 text-sm mt-2">Uploading video…</p>}
