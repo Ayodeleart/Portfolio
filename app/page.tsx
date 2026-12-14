@@ -1,5 +1,4 @@
 import HeroSection from '@/components/home/HeroSection';
-import AboutSection from '@/components/home/AboutSection';
 import ServicesSection from '@/components/home/ServicesSection';
 import ProjectFeed from '@/components/home/ProjectFeed';
 import ProjectsSection from '@/components/home/ProjectsSection';
@@ -29,7 +28,6 @@ export default async function Home() {
       <HeroSection portraitUrl={settings.data?.hero_image_url} shots={shots} />
       <ProjectsSection projects={projects.data || []} />
       <ProjectFeed projects={projects.data || []} />
-      <AboutSection />
       <ServicesSection />
       <ContactSection links={links.data || []} />
     </main>
